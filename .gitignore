@@ -1,0 +1,28 @@
+# Kaggle data, generated caches, checkpoints, and local outputs
+*.tif
+*.tiff
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+decoded_tiles_v*/
+treefinder_dg_seed42/
+wandb/
+*.log
+*.jsonl
+
+# Python and notebook temporary files
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.venv/
+
+# Credentials and private settings
+.env
+.env.*
+*.pem
+*.key
+secrets*.json

@@ -1,0 +1,41 @@
+{
+  "task": "E-W",
+  "seed": 42,
+  "checkpoint_path": "/kaggle/input/datasets/kiet1106/we-best/treefinder_dg_seed42/7de703496060/best.pt",
+  "best_checkpoint_iteration": 3123,
+  "best_east_dead_tree_f1": 0.4950595923862604,
+  "east_selected_threshold": 0.6177797913551331,
+  "west_samples": 6240,
+  "west_dead_tree_precision": 0.3444221704497025,
+  "west_dead_tree_recall": 0.44786168914993363,
+  "west_dead_tree_f1": 0.3893889758697112,
+  "west_dead_tree_iou": 0.2417651315772549,
+  "west_all_metrics": {
+    "counts": {
+      "tp": 222495,
+      "fp": 423500,
+      "fn": 274299,
+      "tn": 201868247
+    },
+    "dead_tree": {
+      "precision": 0.3444221704497025,
+      "recall": 0.44786168914993363,
+      "f1": 0.3893889758697112,
+      "iou": 0.2417651315772549
+    },
+    "background": {
+      "precision": 0.9986430417275886,
+      "recall": 0.9979064889879021,
+      "f1": 0.9982741294961857,
+      "iou": 0.9965552025436631
+    },
+    "all": {
+      "precision": 0.6715326060886455,
+      "recall": 0.7228840890689179,
+      "f1": 0.6938315526829484,
+      "iou": 0.6191601670604591
+    },
+    "accuracy": 0.9965589820975091
+  },
+  "training_completed": false
+}
