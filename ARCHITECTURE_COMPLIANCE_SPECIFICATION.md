@@ -1,6 +1,6 @@
-# Architecture compliance specification — TreeFinder E→W pilot
+# Architecture compliance specification — proposed model and E→W pilot
 
-**Primary design source:** `Kien_truc_chi_tiet_DG_cay_chet_v2.docx.pdf`, revision 14 October 2026, 52 pages. This specification records the *main* architecture, not Appendix D ablations. Tensor shapes omit batch unless noted. **Status:** source extraction and pilot source implementation complete; Kaggle execution pending. The table below was written before coding and its final column preserves the original audit decisions; current code locations appear in the compliance table at the end.
+**Primary design source:** [user-authored architecture PDF](paper/architecture_specification.pdf), revision 14 October 2026, 52 pages. This specification records the *main* architecture, not Appendix D ablations. Tensor shapes omit batch unless noted. The table below was written before coding and preserves its original pre-execution status labels; an early E→W Kaggle pilot has since run. See the [experiment audit](experiments/east_to_west/EW_EARLY_WEST_AUDIT_REPORT.md) for current evidence. Other scenarios and paper-wide results are not yet included.
 
 | Component | Purpose and connection | Input → output / dimensions | Parameters and initialization | Train / inference and loss | Source | Implementation status / ambiguity |
 |---|---|---|---|---|---|---|

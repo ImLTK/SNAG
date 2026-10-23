@@ -1,6 +1,6 @@
 # Third-party notices
 
-The root [MIT license](LICENSE) covers the original code and documentation in this repository. The following upstream material keeps its own license and attribution.
+The root [MIT license](LICENSE) covers original pilot code and repository Markdown documentation, excluding the user-authored architecture PDF. The following upstream material keeps its own license and attribution.
 
 | Source | Material used | License and attribution |
 |---|---|---|
@@ -8,4 +8,4 @@ The root [MIT license](LICENSE) covers the original code and documentation in th
 | [CrossEarth](https://github.com/VisionXLab/CrossEarth) | Pinned backbone, Mask2Former head, conversion, and configuration source embedded in generated Kaggle notebooks. The pilot adds its own adapter and refinement modules. | Copyright 2024 Ziyang Gong; [MIT](licenses/CROSS_EARTH_MIT.txt). Pinned commit: `644a5a1b3c01b2e5531820b5291d4397597f75de`. |
 | [DINOv2](https://github.com/facebookresearch/dinov2) | Pretrained ViT-L weights fetched at Kaggle runtime. Weights are not included here. | See the upstream repository and model terms. |
 
-The TreeFinder dataset, model checkpoints, decoded tile cache, architecture PDF, and paper PDF are not included in this repository. Obtain each from its owner or authorized source.
+The TreeFinder dataset, model checkpoints, decoded tile cache, and third-party TreeFinder paper PDF are not included in this repository. The user-authored architecture specification is included under `paper/`.

@@ -57,7 +57,7 @@ treefinder_dg_seed42/
 - The notebooks install the compatible Python 3.11/PyTorch 2.1.0 CUDA 11.8/MMCV 2.1.0 stack inside Kaggle. Enable Internet for installation.
 - With `PRETRAINED_DINO_PATH = None`, they download the official DINOv2 ViT-L pretrained weights. You may mount the official weight file and set that path instead if Internet access is unavailable.
 - W&B logging is optional. Add `WANDB_API_KEY` through Kaggle Secrets; do not upload it or add it to this repository. Set your own `WANDB_ENTITY` if you use W&B.
-- The architecture PDF and TreeFinder paper PDF are references, not runtime inputs. They are excluded from Git; links and a derived specification are in the repository.
+- The user-authored architecture PDF is included in `paper/` as a reference, but is not a runtime input. The third-party TreeFinder paper PDF is not redistributed here.
 
 ## What to share where
 

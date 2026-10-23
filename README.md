@@ -1,33 +1,37 @@
-# TreeFinder East→West segmentation pilot
+# Domain-Generalizable Dead-Tree Segmentation on TreeFinder
 
-This repository shares a Kaggle pilot for dead-tree segmentation across the TreeFinder East→West geographic split. It trains on Eastern US tiles, chooses its checkpoint on Eastern validation tiles, and evaluates Western tiles afterward. The proposed model uses a frozen DINOv2 ViT-L backbone, Reins, a spectral branch, Mask2Former decoding, boundary refinement, and a training-only masked-image objective.
+This repository is the home for the proposed dead-tree segmentation architecture and its TreeFinder domain-generalization experiments. The [architecture specification](paper/architecture_specification.pdf) describes a frozen DINOv2 ViT-L backbone with Reins, a spectral encoder, positional injection, Mask2Former decoding, boundary refinement, masked-image modeling, and source-domain prototype learning. The [implementation map](ARCHITECTURE_COMPLIANCE_SPECIFICATION.md) records the pilot decisions and code locations.
 
-**Current evidence:** the saved early checkpoint at iteration 3,123 reported West dead-tree F1 **0.389389** at an East-selected threshold of **0.617780**. This is an early result, not a completed 30,000-iteration comparison. The [audit](EW_EARLY_WEST_AUDIT_REPORT.md) explains what the saved aggregate result does and does not prove.
+**Project status:** the architecture document and an early **East→West, seed-42 pilot** are available. The full paper manuscript, completed training schedule, other domain-generalization scenarios, multi-seed statistics, and ablations are **not yet in this repository**. The current result must not be presented as the paper's final benchmark.
 
-## Run on Kaggle
+## Study plan and current evidence
 
-| Notebook | Use |
+The architecture document lists seven TreeFinder scenarios: E→W, W→E, CO→other states, Climate, Climate-hard, Forest, and Forest-hard. Its minimum evaluation plan calls for **E→W, Climate-hard, and Forest-hard**, with **at least three seeds per configuration**, dead-tree F1 and IoU reported as mean ± standard deviation, and recall by crown-size group. See [study scope](PAPER_SCOPE.md) for the planned protocol and a status ledger.
+
+| Experiment | Status | Evidence |
+|---|---|---|
+| E→W, seed 42 | Early pilot at iteration 3,123 | West dead-tree F1 **0.389389** at an East-selected threshold of **0.617780**; [audit](experiments/east_to_west/EW_EARLY_WEST_AUDIT_REPORT.md) |
+| Other scenarios and seeds | Not included | No results claimed |
+
+The E→W run reuses TreeFinder's East/West state groups. Its seed-42 East validation membership differs from the reproduced TreeFinder seed-2025 split. The saved aggregate JSON does not contain raw predictions or per-tile IDs; see the audit before using its numbers in a comparison.
+
+## Repository map
+
+| Location | Contents |
 |---|---|
-| [Two-GPU training](TreeFinder_EW_Kaggle_dual_gpu.ipynb) | Main training and East-validation pilot. |
-| [Standalone checkpoint evaluation](TreeFinder_EW_Kaggle_best_checkpoint_eval.ipynb) | Evaluate an uploaded `best.pt` on West with the fixed `probability > 0.5` comparison. |
-| [Single-GPU training](TreeFinder_EW_Kaggle_all_in_one.ipynb) | Alternative when two GPUs are unavailable. |
+| [paper](paper) | The user-authored architecture PDF; the paper manuscript has not been supplied. |
+| [PAPER_SCOPE.md](PAPER_SCOPE.md) | Intended scenarios, metrics, and what has actually been run. |
+| [experiments/east_to_west](experiments/east_to_west) | Three self-contained Kaggle notebooks, saved aggregate result, and audit. |
+| [source](source) | Readable copies of the pilot implementation modules. |
+| [ASSETS.md](ASSETS.md) | Exact TreeFinder data, cache, and checkpoint files to attach in Kaggle. |
+| [licenses](licenses) and [third-party notices](THIRD_PARTY_NOTICES.md) | Attribution for code embedded in the notebooks. |
 
-1. Attach the released TreeFinder dataset, the complete decoded cache, and the appropriate checkpoint as described in [ASSETS.md](ASSETS.md).
-2. Enable a Kaggle GPU and Internet. The notebooks install their pinned Python/PyTorch/MMCV environment and download official DINOv2 weights unless you provide a local weight path.
-3. Edit the notebook's **Pilot controls and reproducibility** cell for your Kaggle input paths, W&B account if used, and intended training endpoint. Run cells in order.
+## Run the available E→W experiment
 
-The notebooks contain their required pilot and pinned upstream code. The files in [source](source) are readable copies for review; the notebooks do **not** import them from this GitHub repository at runtime. Editing those copies alone will not change the embedded notebook code.
+Choose the [two-GPU training notebook](experiments/east_to_west/TreeFinder_EW_Kaggle_dual_gpu.ipynb), [single-GPU training notebook](experiments/east_to_west/TreeFinder_EW_Kaggle_all_in_one.ipynb), or [standalone checkpoint evaluator](experiments/east_to_west/TreeFinder_EW_Kaggle_best_checkpoint_eval.ipynb). Attach the Kaggle inputs listed in [ASSETS.md](ASSETS.md), enable a GPU and Internet, set the notebook control paths, and run cells in order. The evaluator compares the uploaded East-selected `best.pt` checkpoint at fixed `probability > 0.5`; no result from that comparison is included yet.
 
-## Inputs kept outside GitHub
+Each notebook contains its required pilot and pinned upstream source. The files in [source](source) are for review; changing them alone does not update the embedded notebooks. The large dataset, decoded cache, pretrained weights, and checkpoints are distributed outside GitHub.
 
-The tile dataset, decoded `.npy` cache, `best.pt`/`latest.pt` checkpoints, and pretrained weights are too large or separately distributed. Attach them as Kaggle datasets or artifacts. Their exact filenames and expected layout are in [ASSETS.md](ASSETS.md). The original PDFs are references, not runtime inputs.
+## License
 
-## Protocol and limitations
-
-The pilot uses the released TreeFinder East and West **state groups**, with seed 42 for its 10% East validation split. The reproduced TreeFinder run used seed 2025, so individual Eastern training and validation tiles are not identical. The reviewed code uses West only for final evaluation; the saved JSON does not include per-tile predictions for an independent coverage check. The fixed-0.5 evaluator is a follow-up comparison after the earlier West result was viewed.
-
-See the [architecture compliance specification](ARCHITECTURE_COMPLIANCE_SPECIFICATION.md), [audit](EW_EARLY_WEST_AUDIT_REPORT.md), and [saved aggregate result](results/early_west_result_east_threshold.json). The saved result reports 6,240 West tiles and is not a replacement for the original predictions or a full-training result.
-
-## License and attribution
-
-Original pilot code and documentation use [MIT](LICENSE). Embedded TreeFinder material remains under [CC BY 4.0](licenses/TREEFINDER_CC_BY_4_0.txt), and embedded CrossEarth material remains under [MIT](licenses/CROSS_EARTH_MIT.txt). See [third-party notices](THIRD_PARTY_NOTICES.md).
+Original pilot code and repository Markdown documentation use [MIT](LICENSE). No separate reuse license has been assigned to the user-authored architecture PDF. Embedded TreeFinder material retains [CC BY 4.0](licenses/TREEFINDER_CC_BY_4_0.txt), and embedded CrossEarth material retains its [MIT license](licenses/CROSS_EARTH_MIT.txt). See [third-party notices](THIRD_PARTY_NOTICES.md).
