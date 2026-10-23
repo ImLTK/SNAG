@@ -1,4 +1,4 @@
-# Paper materials
+# SNAG paper materials
 
 - [architecture_specification.pdf](architecture_specification.pdf) is the user-authored proposed architecture and study plan.
 - The paper manuscript or final paper PDF has not been supplied yet. Add it here when available.

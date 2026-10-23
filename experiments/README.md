@@ -1,4 +1,4 @@
-# Experiments
+# SNAG experiments
 
 The architecture document plans E→W, W→E, CO→other states, Climate, Climate-hard, Forest, and Forest-hard TreeFinder scenarios. Its minimum study requires E→W, Climate-hard, and Forest-hard with at least three seeds per configuration.
 

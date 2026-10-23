@@ -1,4 +1,4 @@
-# East→West seed-42 pilot
+# SNAG East→West seed-42 pilot
 
 This folder contains the current implementation of the proposed architecture for TreeFinder E→W. It trains on East, selects on East validation, and evaluates on held-out West. This is a single early pilot, not the complete paper benchmark.
 

@@ -1,4 +1,4 @@
-# Paper scope and evidence ledger
+# SNAG paper scope and evidence ledger
 
 The source for the planned architecture and experiments is [the user-authored architecture specification](paper/architecture_specification.pdf). This file distinguishes its study plan from the evidence currently available in the repository.
 

@@ -1,6 +1,6 @@
-# Domain-Generalizable Dead-Tree Segmentation on TreeFinder
+# SNAG: Spectral-NIR Adapter for Generalizable dead-tree segmentation
 
-This repository is the home for the proposed dead-tree segmentation architecture and its TreeFinder domain-generalization experiments. The [architecture specification](paper/architecture_specification.pdf) describes a frozen DINOv2 ViT-L backbone with Reins, a spectral encoder, positional injection, Mask2Former decoding, boundary refinement, masked-image modeling, and source-domain prototype learning. The [implementation map](ARCHITECTURE_COMPLIANCE_SPECIFICATION.md) records the pilot decisions and code locations.
+SNAG is the proposed dead-tree segmentation architecture and TreeFinder domain-generalization study by [Hồ Nhật Tân, Lê Phan Thanh Nghi, and Lê Tuấn Kiệt](AUTHORS.md). The [architecture specification](paper/architecture_specification.pdf) describes a frozen DINOv2 ViT-L backbone with Reins, a spectral encoder, positional injection, Mask2Former decoding, boundary refinement, masked-image modeling, and source-domain prototype learning. The [implementation map](ARCHITECTURE_COMPLIANCE_SPECIFICATION.md) records the pilot decisions and code locations.
 
 **Project status:** the architecture document and an early **East→West, seed-42 pilot** are available. The full paper manuscript, completed training schedule, other domain-generalization scenarios, multi-seed statistics, and ablations are **not yet in this repository**. The current result must not be presented as the paper's final benchmark.
 

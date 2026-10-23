@@ -1,4 +1,4 @@
-# Architecture compliance specification — proposed model and E→W pilot
+# SNAG architecture compliance specification — proposed model and E→W pilot
 
 **Primary design source:** [user-authored architecture PDF](paper/architecture_specification.pdf), revision 14 October 2026, 52 pages. This specification records the *main* architecture, not Appendix D ablations. Tensor shapes omit batch unless noted. The table below was written before coding and preserves its original pre-execution status labels; an early E→W Kaggle pilot has since run. See the [experiment audit](experiments/east_to_west/EW_EARLY_WEST_AUDIT_REPORT.md) for current evidence. Other scenarios and paper-wide results are not yet included.
 

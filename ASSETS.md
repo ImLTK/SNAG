@@ -1,4 +1,4 @@
-# External assets needed to run the Kaggle notebooks
+# External assets needed to run the SNAG Kaggle notebooks
 
 The repository contains the notebook code and its embedded TreeFinder/CrossEarth source. It does **not** contain the large data, cache arrays, or trained weights. Attach them as Kaggle input datasets and edit the notebook control paths to match your own mounts.
 
