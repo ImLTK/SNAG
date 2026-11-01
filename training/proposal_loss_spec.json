@@ -1,0 +1,32 @@
+{
+  "source": "Kien_truc_chi_tiet_DG_cay_chet_v2.docx.pdf",
+  "source_sha256": "615f27ae9b28e1fa00256ff1eecf824057a032a86008b084f9e149b4fb7d9774",
+  "m2f_outer": {"value": 1.0, "section": "12.1", "pdf_page": 43},
+  "m2f_components": {
+    "cls": {"value": 2.0, "section": "12.2", "pdf_page": 44},
+    "mask": {"value": 5.0, "section": "12.2", "pdf_page": 44},
+    "dice": {"value": 5.0, "section": "12.2", "pdf_page": 44}
+  },
+  "auxiliary": {
+    "ref": {"value": 1.0, "section": "12.1 and 12.3", "pdf_pages": [43, 44]},
+    "mim": {"value": 1.0, "section": "11.5 and 12.1", "pdf_pages": [42, 43]},
+    "proto": {"value": 0.1, "section": "12.1", "pdf_page": 43}
+  },
+  "prototype": {
+    "after_update": 2000,
+    "first_update": 2001,
+    "minimum_eligible_domains": 2,
+    "minimum_pixels_per_class_per_domain": 20,
+    "margin": 0.2,
+    "source": "sections 12.1 and 12.5, PDF pages 43 and 45-46"
+  },
+  "warmup_updates": {"value": 1500, "section": "12.6", "pdf_page": 46},
+  "training_schedule": {
+    "effective_batch": {"value": 8, "section": "12.6 and appendix A", "pdf_pages": [46, 49]},
+    "validation_interval_updates": {"value": 2000, "or_each_shorter_epoch": true, "section": "12.6", "pdf_page": 47},
+    "max_updates": {"value": 30000, "section": "12.6", "pdf_page": 46},
+    "target_epochs": {"value": 40, "section": "12.6", "pdf_page": 46},
+    "poly_power": {"value": 0.9, "end_at_actual_budget": true, "section": "12.6", "pdf_pages": [46, 47]},
+    "early_stop_validation_checks": {"value": 5, "section": "12.6", "pdf_page": 46}
+  }
+}
