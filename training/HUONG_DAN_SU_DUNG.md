@@ -15,7 +15,7 @@ Mỗi bạn dùng **một Vast instance riêng**, có **một GPU RTX 4090** và
 
 Đã kiểm tra mã Python bằng 23 phép thử CPU cho objective, lịch, execution, lệnh chạy nhiệm vụ và identity, đồng thời kiểm tra cả tám notebook có cú pháp hợp lệ. **Chưa thể xác nhận CUDA/MMCV và thời gian chạy trên từng instance của bạn**. `preflight.py`, kiểm tra gradient, tiny overfit và phép thử VRAM thực tế sẽ tự chạy trước vòng huấn luyện chính; nếu thất bại, không tiếp tục huấn luyện.
 
-Mã nguồn nằm trong thư mục `training/` của kho GitHub riêng. Không tạo ZIP mới cho mã. Tệp `archive.zip` trong hướng dẫn là **dữ liệu TreeFinder gốc**, không phải mã nguồn.
+Mã nguồn nằm trong thư mục `training/` của kho GitHub riêng. Mỗi bạn tải mã về **Windows**, rồi chuyển riêng thư mục `training/` lên Vast cùng với dữ liệu. Không cần đăng nhập GitHub hoặc tạo khóa GitHub trên Vast. Tệp `archive.zip` trong hướng dẫn là **dữ liệu TreeFinder gốc**, không phải mã nguồn.
 
 ## 2. Chuẩn bị các tệp trên máy Windows trước khi thuê GPU
 
@@ -26,9 +26,12 @@ Trước khi mở Vast, mỗi bạn cần chuẩn bị những mục sau trên *
 | `archive.zip` chứa dữ liệu TreeFinder gốc | `C:\Users\TEN_MAY\Documents\archive.zip` | Tải lên Vast bằng SFTP; **không** giải nén trên Windows và **không** đưa vào Git. Bản dữ liệu đã kiểm tra có dung lượng 1.965.923.052 byte, hai tệp CSV và 15.489 ảnh TIFF. |
 | `snag-team.env` do chủ dự án gửi riêng | `C:\Users\TEN_MAY\Downloads\snag-team.env` | Cấu hình W&B chung, gồm `WANDB_API_KEY`, `WANDB_ENTITY`, `WANDB_PROJECT`, `WANDB_RUN_PREFIX`. Giữ riêng tư, không gửi lên Git. |
 | Cặp khóa SSH Vast `vast_snag` và `vast_snag.pub` | `C:\Users\TEN_MAY\.ssh\` | Tự tạo bằng lệnh ở mục 3. Tệp `.pub` là khóa công khai để thêm vào instance; tệp không có `.pub` là khóa riêng, chỉ giữ trên máy cá nhân. |
-| Quyền truy cập kho GitHub riêng | Tài khoản GitHub của từng bạn | Dùng để lấy mã nguồn trực tiếp trên Vast; không cần tải hoặc nén mã nguồn trên Windows. |
+| Thư mục mã `training` | Tải từ kho GitHub riêng và giải nén vào một thư mục trên Windows | Chỉ thư mục này được tải lên Vast; không cần GitHub API key hoặc khóa GitHub trên Vast. |
+| Quyền truy cập kho GitHub riêng | Tài khoản GitHub của từng bạn | Đăng nhập trên trình duyệt Windows để tải mã nguồn về máy cá nhân. |
 
-Thay `TEN_MAY` bằng tên thư mục người dùng Windows thực tế. Nếu chưa có `archive.zip`, tệp W&B chung hoặc quyền GitHub, nhận đủ từ chủ dự án trước khi bắt đầu thuê GPU để tránh mất phí chờ.
+Để lấy mã **trước khi thuê GPU**, trên trình duyệt Windows đăng nhập tài khoản đã được cấp quyền, mở [kho GitHub của nhóm](https://github.com/ImLTK/SNAG---Spectral-NIR-Adapter-for-Generalizable-dead-tree-segmentation), chọn **Code → Download ZIP**, rồi dùng **Extract All**. Đây chỉ là cách lấy mã về Windows; sau khi giải nén, chỉ tải thư mục con `training` lên Vast, không tải ZIP mã nguồn. Kiểm tra trong thư mục này có `run_assignment.py` và `setup_4090.sh`.
+
+Thay `TEN_MAY` bằng tên thư mục người dùng Windows thực tế. Nếu chưa có `archive.zip`, tệp W&B chung, thư mục `training` hoặc quyền GitHub, nhận đủ từ chủ dự án trước khi bắt đầu thuê GPU để tránh mất phí chờ.
 
 Tree finder dataset: https://www.kaggle.com/datasets/zhihaow/tree-finder
 ## 3. Trên máy Windows: tạo khóa kết nối Vast
@@ -87,48 +90,42 @@ bye
 
 Nếu tệp ở Vast vẫn có kích thước 0 byte, dùng `put` thay cho `reput`. Không chạy `put` hoặc `reput` ở dấu nhắc `PS>`.
 
-## 5. Trên Vast: lấy mã nguồn riêng từ GitHub
+## 5. Trên Windows: tải mã từ GitHub rồi chuyển thư mục `training` lên Vast
 
-Kết nối lại từ PowerShell:
+Sau khi đã tải và giải nén mã ở mục 2, tại **PowerShell trên Windows** đặt `$TrainingDir` bằng đường dẫn thật tới thư mục `training`. Có thể mở thư mục đó trong File Explorer và dùng **Copy as path** để lấy đúng đường dẫn:
+
+```powershell
+$TrainingDir = 'C:\Users\TEN_MAY\Downloads\THU_MUC_DA_GIAI_NEN\training'
+if (!(Test-Path -LiteralPath (Join-Path $TrainingDir 'run_assignment.py'))) { throw 'Sai đường dẫn training' }
+if (!(Test-Path -LiteralPath (Join-Path $TrainingDir 'setup_4090.sh'))) { throw 'Thiếu setup_4090.sh' }
+scp -r -i $VastKey -P $VastPort "$TrainingDir" "root@${VastHost}:/workspace/"
+```
+
+Hai lệnh kiểm tra sẽ dừng nếu chọn sai thư mục. Lệnh `scp -r` tải **nguyên thư mục** lên `/workspace/training`; không cần GitHub API key, khóa GitHub hoặc `git clone` trên Vast. Nếu kết nối đứt khi chép thư mục nhỏ này, chạy lại cùng lệnh `scp -r`.
+
+Kết nối lại bằng PowerShell:
 
 ```powershell
 ssh -i $VastKey -p $VastPort "root@$VastHost"
 ```
 
-Các lệnh từ đây tới hết hướng dẫn chạy **trong terminal Linux trên Vast**. Trước tiên đọc hướng dẫn của ảnh Vast và kiểm tra máy:
+Các lệnh từ đây tới hết hướng dẫn chạy **trong terminal Linux trên Vast**. Trước tiên đọc hướng dẫn của ảnh Vast và kiểm tra máy cùng mã vừa tải:
 
 ```bash
 cat /etc/vast-agents-guide.md
 nvidia-smi
 nvcc --version
 df -h /workspace
-git --version
+test -f /workspace/training/run_assignment.py
+test -f /workspace/training/setup_4090.sh
+cd /workspace/training
 ```
 
-Phải thấy **RTX 4090**, `nvcc` **release 12.8** và còn đủ dung lượng. Nếu thiếu, chọn đúng ảnh CUDA 12.8 development hoặc sửa cấu hình instance trước khi cài mã.
-
-Kho GitHub là riêng tư, nên tài khoản GitHub của từng bạn phải đã được cấp quyền. Trên Vast, tạo một khóa **riêng cho GitHub** nếu chưa có:
-
-```bash
-mkdir -p "$HOME/.ssh"
-test -f "$HOME/.ssh/github_training_ed25519" || ssh-keygen -t ed25519 -f "$HOME/.ssh/github_training_ed25519" -C "snag-vast"
-cat "$HOME/.ssh/github_training_ed25519.pub"
-```
-
-Sao chép toàn bộ dòng `ssh-ed25519 ...` rồi thêm vào **GitHub → Settings → SSH and GPG keys → New SSH key** trong tài khoản GitHub của bạn. Không thêm khóa riêng (tệp không có `.pub`). Sau đó:
-
-```bash
-export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/github_training_ed25519 -o IdentitiesOnly=yes"
-git clone git@github.com:ImLTK/SNAG---Spectral-NIR-Adapter-for-Generalizable-dead-tree-segmentation.git /workspace/SNAG
-cd /workspace/SNAG/training
-git rev-parse HEAD
-```
-
-Ghi lại mã commit vừa in. Không `git pull` giữa chừng trên một run đang hoạt động: khi mã Python thay đổi, kiểm tra identity sẽ từ chối resume bằng mã khác.
+Phải thấy **RTX 4090**, `nvcc` **release 12.8**, còn đủ dung lượng, và hai lệnh `test` không báo lỗi. Nếu thiếu, kiểm tra ảnh CUDA 12.8 development hoặc việc chép thư mục trước khi cài mã. Giữ nguyên thư mục `/workspace/training` trong suốt run; chép đè bằng phiên bản mã khác có thể làm kiểm tra identity từ chối resume.
 
 ## 6. Trên Vast: kiểm tra và giải nén dữ liệu
 
-Trong `/workspace/SNAG/training`, chạy:
+Trong `/workspace/training`, chạy:
 
 ```bash
 sha256sum /workspace/archive.zip
@@ -144,7 +141,7 @@ Thay giá trị `DATA_SHA` bằng chuỗi `$DataSha` từ Windows. SHA256 phải
 ## 7. Cài môi trường và chuyển tệp W&B chung
 
 ```bash
-cd /workspace/SNAG/training
+cd /workspace/training
 bash setup_4090.sh
 ```
 
@@ -157,18 +154,18 @@ $TeamEnv = "$env:USERPROFILE\Downloads\snag-team.env"
 scp -i $VastKey -P $VastPort "root@${VastHost}:/workspace/vast_single_gpu/.env" $TeamEnv
 ```
 
-Sau khi nhận tệp qua kênh riêng tư, mỗi bạn lưu nó trên Windows và, **từ PowerShell của chính bạn**, tải lên instance của mình **sau khi `git clone` đã tạo thư mục `/workspace/SNAG/training`**:
+Sau khi nhận tệp qua kênh riêng tư, mỗi bạn lưu nó trên Windows và, **từ PowerShell của chính bạn**, tải lên instance của mình **sau khi mục 5 đã tạo thư mục `/workspace/training`**:
 
 ```powershell
 $TeamEnv = "$env:USERPROFILE\Downloads\snag-team.env"
 Test-Path -LiteralPath $TeamEnv
-scp -i $VastKey -P $VastPort $TeamEnv "root@${VastHost}:/workspace/SNAG/training/.env"
+scp -i $VastKey -P $VastPort $TeamEnv "root@${VastHost}:/workspace/training/.env"
 ```
 
 `Test-Path` phải in `True`. Quay lại **terminal Vast** và kiểm tra tệp mà không hiện khóa:
 
 ```bash
-cd /workspace/SNAG/training
+cd /workspace/training
 chmod 600 .env
 grep -q '^WANDB_API_KEY=.' .env && echo 'Đã có khóa W&B'
 grep -E '^(WANDB_ENTITY|WANDB_PROJECT|WANDB_RUN_PREFIX)=' .env
@@ -181,7 +178,7 @@ Phải thấy `WANDB_ENTITY=gdkiet2006-fpt-university` và `WANDB_PROJECT=treefi
 Ở terminal Vast, luôn bắt đầu từ thư mục mã:
 
 ```bash
-cd /workspace/SNAG/training
+cd /workspace/training
 ```
 
 **Random — một lệnh chạy đủ ba seed theo thứ tự:**
@@ -236,7 +233,7 @@ Thay `THAY_TASK` bằng `random`, `e_to_w`, `w_to_e` hoặc `colorado`. Recovery
 
 Riêng Colorado, validation dự kiến mỗi **122 update**. Nếu F1 không cải thiện sau lần kiểm định đầu, quy tắc patience 5 có thể dừng ở **update 732**, trước khi kết thúc warmup hoặc bắt đầu prototype. Đây là lịch đã được chủ dự án xác nhận giữ nguyên, không phải lỗi cần tự sửa trên instance.
 
-Khi SSH đứt, kết nối lại, vào `tmux` nếu có, và xem chương trình còn chạy hay không. Nếu tiến trình đã dừng, chạy lại **đúng lệnh nhiệm vụ cũ**, cùng `--data`, `--output`, mã commit và `.env`. Không xóa `latest.pt`, `best.pt`, `.sha256`, `identity.json` hay cache. Nếu báo identity mismatch, dừng và giữ nguyên thư mục kết quả để kiểm tra; không ép resume bằng mã, dữ liệu hoặc lịch khác.
+Khi SSH đứt, kết nối lại, vào `tmux` nếu có, và xem chương trình còn chạy hay không. Nếu tiến trình đã dừng, chạy lại **đúng lệnh nhiệm vụ cũ**, cùng `--data`, `--output`, thư mục mã đã tải và `.env`. Không xóa `latest.pt`, `best.pt`, `.sha256`, `identity.json` hay cache. Nếu báo identity mismatch, dừng và giữ nguyên thư mục kết quả để kiểm tra; không ép resume bằng mã, dữ liệu hoặc lịch khác.
 
 Nếu báo hết VRAM, giữ `execution_audit.json`, dòng lỗi và dòng `SELECTED EB8 EXECUTION`; không tự sửa batch. Nếu báo lỗi CUDA/MMCV, chạy lại `bash setup_4090.sh check` và ghi kết quả. Nếu W&B lỗi, kiểm tra `.env` riêng tư nhưng **không gửi khóa**. Nếu dữ liệu lỗi, so SHA256 và chạy lại `prepare_data.py`. Nếu đĩa đầy, dùng `df -h /workspace`; không xóa checkpoint hoặc kết quả trước khi sao lưu.
 
