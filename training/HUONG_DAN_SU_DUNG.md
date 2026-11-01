@@ -29,7 +29,7 @@ Trước khi mở Vast, mỗi bạn cần chuẩn bị những mục sau trên *
 | Quyền truy cập kho GitHub riêng | Tài khoản GitHub của từng bạn | Dùng để lấy mã nguồn trực tiếp trên Vast; không cần tải hoặc nén mã nguồn trên Windows. |
 
 Thay `TEN_MAY` bằng tên thư mục người dùng Windows thực tế. Nếu chưa có `archive.zip`, tệp W&B chung hoặc quyền GitHub, nhận đủ từ chủ dự án trước khi bắt đầu thuê GPU để tránh mất phí chờ.
-
+Tree finder dataset: https://www.kaggle.com/datasets/zhihaow/tree-finder
 ## 3. Trên máy Windows: tạo khóa kết nối Vast
 
 Mở **PowerShell trên máy của bạn**. Tạo khóa nếu chưa có:
