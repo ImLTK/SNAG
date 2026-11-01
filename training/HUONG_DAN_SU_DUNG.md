@@ -17,7 +17,20 @@ Mỗi bạn dùng **một Vast instance riêng**, có **một GPU RTX 4090** và
 
 Mã nguồn nằm trong thư mục `training/` của kho GitHub riêng. Không tạo ZIP mới cho mã. Tệp `archive.zip` trong hướng dẫn là **dữ liệu TreeFinder gốc**, không phải mã nguồn.
 
-## 2. Trên máy Windows: tạo khóa kết nối Vast
+## 2. Chuẩn bị các tệp trên máy Windows trước khi thuê GPU
+
+Trước khi mở Vast, mỗi bạn cần chuẩn bị những mục sau trên **máy Windows của chính mình**:
+
+| Tệp hoặc quyền truy cập | Nơi lưu gợi ý | Cần để làm gì |
+| --- | --- | --- |
+| `archive.zip` chứa dữ liệu TreeFinder gốc | `C:\Users\TEN_MAY\Documents\archive.zip` | Tải lên Vast bằng SFTP; **không** giải nén trên Windows và **không** đưa vào Git. Bản dữ liệu đã kiểm tra có dung lượng 1.965.923.052 byte, hai tệp CSV và 15.489 ảnh TIFF. |
+| `snag-team.env` do chủ dự án gửi riêng | `C:\Users\TEN_MAY\Downloads\snag-team.env` | Cấu hình W&B chung, gồm `WANDB_API_KEY`, `WANDB_ENTITY`, `WANDB_PROJECT`, `WANDB_RUN_PREFIX`. Giữ riêng tư, không gửi lên Git. |
+| Cặp khóa SSH Vast `vast_snag` và `vast_snag.pub` | `C:\Users\TEN_MAY\.ssh\` | Tự tạo bằng lệnh ở mục 3. Tệp `.pub` là khóa công khai để thêm vào instance; tệp không có `.pub` là khóa riêng, chỉ giữ trên máy cá nhân. |
+| Quyền truy cập kho GitHub riêng | Tài khoản GitHub của từng bạn | Dùng để lấy mã nguồn trực tiếp trên Vast; không cần tải hoặc nén mã nguồn trên Windows. |
+
+Thay `TEN_MAY` bằng tên thư mục người dùng Windows thực tế. Nếu chưa có `archive.zip`, tệp W&B chung hoặc quyền GitHub, nhận đủ từ chủ dự án trước khi bắt đầu thuê GPU để tránh mất phí chờ.
+
+## 3. Trên máy Windows: tạo khóa kết nối Vast
 
 Mở **PowerShell trên máy của bạn**. Tạo khóa nếu chưa có:
 
@@ -28,9 +41,9 @@ if (!(Test-Path -LiteralPath $VastKey)) { ssh-keygen -t ed25519 -f $VastKey -C "
 Get-Content -LiteralPath "$VastKey.pub" | Set-Clipboard
 ```
 
-Dòng cuối sao chép **khóa công khai**. Dán vào mục **Keys / SSH Keys** của tài khoản Vast **trước khi tạo instance**. Không gửi cho ai tệp `$VastKey` không có đuôi `.pub`.
+Dòng cuối sao chép **khóa công khai**. Khi dùng **tài khoản Vast của team**, không thêm được khóa SSH mới ở trang Keys chung. Hãy **thuê instance trước**. Khi instance chạy, tại thẻ của nó bấm biểu tượng chìa khóa **Add/remove SSH keys**, rồi dán toàn bộ khóa công khai vừa sao chép vào ô **New SSH key for this instance only** để thêm vào instance (hoặc bật khóa đã có). Không gửi cho ai tệp `$VastKey` không có đuôi `.pub`.
 
-Sau khi instance hiện trạng thái **Running**, mở nút **Connect** trên Vast. Thay địa chỉ và cổng trong hai dòng sau bằng thông tin của **instance của chính bạn**. Không dùng địa chỉ của người khác hoặc địa chỉ cũ sau khi đổi instance.
+Sau khi thêm khóa, trong cửa sổ đó xem mục **SSH Connect** và sao chép dòng **Direct SSH Connect**. Thay địa chỉ và cổng trong hai dòng sau bằng thông tin của **instance của chính bạn**; có thể dùng dòng **Proxy SSH Connect** nếu Direct không kết nối được. Không dùng địa chỉ của người khác hoặc địa chỉ cũ sau khi đổi instance.
 
 ```powershell
 $VastHost = 'IP_TU_NUT_CONNECT'
@@ -40,7 +53,7 @@ ssh -i $VastKey -p $VastPort "root@$VastHost"
 
 Khi thấy dấu nhắc Linux, gõ `exit` để quay về PowerShell trước khi tải dữ liệu. Nếu không kết nối được, kiểm tra lại trạng thái instance và lệnh Connect mới nhất.
 
-## 3. Trên Windows: tải dữ liệu TreeFinder lên Vast
+## 4. Trên Windows: tải dữ liệu TreeFinder lên Vast
 
 Đặt đường dẫn thực tế tới `archive.zip` trên máy của bạn. Ví dụ dưới đây dùng đường dẫn của chủ dự án; mỗi bạn cần thay nếu lưu ở vị trí khác.
 
@@ -73,7 +86,7 @@ bye
 
 Nếu tệp ở Vast vẫn có kích thước 0 byte, dùng `put` thay cho `reput`. Không chạy `put` hoặc `reput` ở dấu nhắc `PS>`.
 
-## 4. Trên Vast: lấy mã nguồn riêng từ GitHub
+## 5. Trên Vast: lấy mã nguồn riêng từ GitHub
 
 Kết nối lại từ PowerShell:
 
@@ -112,7 +125,7 @@ git rev-parse HEAD
 
 Ghi lại mã commit vừa in. Không `git pull` giữa chừng trên một run đang hoạt động: khi mã Python thay đổi, kiểm tra identity sẽ từ chối resume bằng mã khác.
 
-## 5. Trên Vast: kiểm tra và giải nén dữ liệu
+## 6. Trên Vast: kiểm tra và giải nén dữ liệu
 
 Trong `/workspace/SNAG/training`, chạy:
 
@@ -127,7 +140,7 @@ find /workspace/data/treefinder/tiles224_v3/tiles224_v3 -maxdepth 1 -name '*.tif
 
 Thay giá trị `DATA_SHA` bằng chuỗi `$DataSha` từ Windows. SHA256 phải **trùng tuyệt đối**; `prepare_data.py` từ chối giải nén nếu không trùng, rồi kiểm tra CRC và đường dẫn trước khi giải nén. Nếu tải thiếu hoặc hỏng, quay lại SFTP và dùng `reput`. Lệnh `find` phải in **15489**. Thư mục `tiles224_v3/tiles224_v3` lặp hai lần là cấu trúc thật của archive; chương trình đã hỗ trợ.
 
-## 6. Cài môi trường và chuyển tệp W&B chung
+## 7. Cài môi trường và chuyển tệp W&B chung
 
 ```bash
 cd /workspace/SNAG/training
@@ -162,7 +175,7 @@ grep -E '^(WANDB_ENTITY|WANDB_PROJECT|WANDB_RUN_PREFIX)=' .env
 
 Phải thấy `WANDB_ENTITY=gdkiet2006-fpt-university` và `WANDB_PROJECT=treefinder-main`. Nếu W&B xác thực thất bại, chủ dự án kiểm tra tệp `.env` riêng tư rồi gửi bản đúng; chạy lại cùng lệnh nhiệm vụ. Không dán khóa W&B vào chat để hỏi lỗi.
 
-## 7. Trên Vast: chạy nhiệm vụ được giao
+## 8. Trên Vast: chạy nhiệm vụ được giao
 
 Ở terminal Vast, luôn bắt đầu từ thư mục mã:
 
@@ -210,7 +223,7 @@ tmux attach -t snag_training
 
 Nếu ảnh hệ thống chưa có `tmux`, cài bằng `apt-get update` rồi `apt-get install -y tmux` trước khi chạy. Không mở hai phiên huấn luyện cùng GPU trên một instance.
 
-## 8. Theo dõi, resume và xử lý lỗi
+## 9. Theo dõi, resume và xử lý lỗi
 
 Từ terminal Vast, xem lịch thực tế của nhiệm vụ và seed 42 (với Random, thay seed nếu cần):
 
