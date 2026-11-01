@@ -33,7 +33,8 @@ Trước khi mở Vast, mỗi bạn cần chuẩn bị những mục sau trên *
 
 Thay `TEN_MAY` bằng tên thư mục người dùng Windows thực tế. Nếu chưa có `archive.zip`, tệp W&B chung, thư mục `training` hoặc quyền GitHub, nhận đủ từ chủ dự án trước khi bắt đầu thuê GPU để tránh mất phí chờ.
 
-Tree finder dataset: https://www.kaggle.com/datasets/zhihaow/tree-finder
+Nguồn dữ liệu tham khảo: [TreeFinder trên Kaggle](https://www.kaggle.com/datasets/zhihaow/tree-finder). Hướng dẫn tải lên dùng bản `archive.zip` đã kiểm tra; nếu tải lại dữ liệu, xác nhận cấu trúc với chủ dự án trước khi chạy.
+
 ## 3. Trên máy Windows: tạo khóa kết nối Vast
 
 Mở **PowerShell trên máy của bạn**. Tạo khóa nếu chưa có:
