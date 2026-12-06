@@ -11,12 +11,7 @@ def load_logging_env(path):
         if not sep or key.strip() not in ALLOWED: raise ValueError('Unsupported .env entry; use only documented W&B keys')
         value=value.strip()
         if len(value)>=2 and value[0]==value[-1] and value[0] in ('"',"'"): value=value[1:-1]
-        if value: os.environ[key.strip()]=value
+        if value: os.environ.setdefault(key.strip(), value)
 
-def run_name(scenario,seed,resuming=False,strategy='proposal_fixed_v1'):
-    labels={'random':'Random','e_to_w':'East-to-West','w_to_e':'West-to-East','colorado':'Colorado-to-Others',
-            'climate':'Climate-Cfa-to-Others','climate_hard':'Climate-Hard-Dfa-to-Others',
-            'forest':'Forest-Top5-to-Others','forest_hard':'Forest-Hard-Maple-to-Others'}
-    stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-    default_prefix = 'SNAG-Fixed' if strategy == 'proposal_fixed_v1' else 'SNAG-GradNorm'
-    return f"{os.environ.get('WANDB_RUN_PREFIX',default_prefix)}__{labels[scenario]}__seed{seed}__{'resume' if resuming else 'start'}__{stamp}"
+def run_name(scenario,seed,resuming=False,strategy='proposal_fixed_v1',variant='5channels'):
+    return f"SNAG_{variant}_{scenario}_{seed}"

@@ -14,8 +14,8 @@ from training_schedule import DEFAULT_PROTOTYPE_THRESHOLD
 def select_execution(model, batch, prototype_enabled, rng_state, restore_rng,
                      audit_path, minimum_free_gib=1.0):
     device = batch["rgb"].device
-    if device.type != "cuda" or "RTX 4090" not in torch.cuda.get_device_name(device):
-        raise RuntimeError("Production EB8 physical trial requires an RTX 4090")
+    if device.type != "cuda":
+        raise RuntimeError("Production EB8 physical trial requires a CUDA GPU")
     if len(batch["rgb"]) != 8:
         raise ValueError("Physical trial requires one full effective batch of 8")
     total = torch.cuda.get_device_properties(device).total_memory
@@ -84,7 +84,7 @@ def select_execution(model, batch, prototype_enabled, rng_state, restore_rng,
                     selected = validate_execution({
                         "effective_batch": 8, "microbatch": size,
                         "checkpointing": checkpointing,
-                        "policy": "largest RTX 4090 real-batch AdamW trial with VRAM headroom",
+                        "policy": "largest GPU real-batch AdamW trial with VRAM headroom",
                     })
                     break
             if selected is not None:

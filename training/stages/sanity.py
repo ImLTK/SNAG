@@ -1,7 +1,7 @@
 import gc
 assert RUN_SANITY_CHECK or not RUN_FULL_TRAINING
 if RUN_SANITY_CHECK and RESUME_CHECKPOINT is None:
-    sanity_model = TreeFinderDGModel(converted_dino, MODEL_CONFIG).to(DEVICE)
+    sanity_model = TreeFinderDGModel(converted_dino, MODEL_CONFIG, **MODEL_KWARGS).to(DEVICE)
     assert_parameter_policy(sanity_model)
     sanity_batches = iter(train_loader)
     for _ in range(len(train_loader)):

@@ -1,0 +1,25 @@
+{
+  "ablation_id": "ablation_3_skip_refine",
+  "description": "Ablation +(b): DINOv2-L-Rein 512x512 + NIR-NDVI branch + C2 stride-4 skip + C1 stride-2 boundary refinement (no MIM, no prototype loss).",
+  "vast_machine": "vast-3",
+  "model_flags": {
+    "use_spectral_branch": true,
+    "use_c2_skip": true,
+    "use_c1_refine": true,
+    "use_mim": false,
+    "use_proto": false
+  },
+  "training": {
+    "img_size": 512,
+    "effective_batch_size": 8,
+    "optimizer": "AdamW",
+    "lr": 1e-4,
+    "weight_decay": 0.05,
+    "warmup_iterations": 1500,
+    "poly_power": 0.9,
+    "max_iterations": 30000,
+    "max_epochs": 40,
+    "seed": 42,
+    "scenarios": ["e_to_w", "climate"]
+  }
+}

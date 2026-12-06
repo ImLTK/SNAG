@@ -18,8 +18,12 @@ from pilot_components import (BoundaryRefine, Injector, LoRAReins, MIMHead,
 # come from the explicitly named CrossEarth and MMseg/MMdet sources.
 class TreeFinderDGModel(nn.Module):
     def __init__(self, converted_dino_state, upstream_model_config,
-                 gradient_checkpointing=True):
+                 gradient_checkpointing=True, use_spectral_branch=True,
+                 use_c2_skip=True, use_c1_refine=True):
         super().__init__()
+        self.use_spectral_branch = use_spectral_branch
+        self.use_c2_skip = use_c2_skip
+        self.use_c1_refine = use_c1_refine
         from CrossEarth.models.backbones.dino_v2 import DinoVisionTransformer
         from CrossEarth.models.heads.rein_mask2former import ReinMask2FormerHead  # noqa: F401
         from mmseg.registry import MODELS
@@ -36,15 +40,15 @@ class TreeFinderDGModel(nn.Module):
         self.backbone.requires_grad_(False)
         self.backbone.eval()
         self.reins = LoRAReins()
-        self.spectral = SpectralEncoder()
-        self.injectors = nn.ModuleList([Injector() for _ in range(4)])
-        self.skip = SkipProj()
+        self.spectral = SpectralEncoder() if self.use_spectral_branch else None
+        self.injectors = nn.ModuleList([Injector() for _ in range(4)]) if self.use_spectral_branch else None
+        self.skip = SkipProj() if self.use_c2_skip else None
         head_config = copy.deepcopy(upstream_model_config["decode_head"])
         head_config["num_classes"] = 2
         head_config["loss_cls"]["class_weight"] = [1., 1., 0.1]
         self.decode_head = MODELS.build(head_config)
         self.decode_head.init_weights()
-        self.refine = BoundaryRefine()
+        self.refine = BoundaryRefine() if self.use_c1_refine else None
         self.mim_head = MIMHead()
         self.gradient_checkpointing = gradient_checkpointing
         self._last_mask_features = None
@@ -92,7 +96,8 @@ class TreeFinderDGModel(nn.Module):
             features[index] = F.interpolate(
                 features[index], size=(side, side), mode="bilinear",
                 align_corners=False)
-        features[0] = features[0] + self.skip(c2)
+        if self.use_c2_skip and c2 is not None:
+            features[0] = features[0] + self.skip(c2)
         assert [x.shape[1:] for x in features] == [
             (1024, 128, 128), (1024, 64, 64),
             (1024, 32, 32), (1024, 16, 16)]
@@ -113,8 +118,12 @@ class TreeFinderDGModel(nn.Module):
 
     def forward_main(self, rgb, spec, labels=None):
         assert rgb.shape[0] == spec.shape[0]
-        q, c1, c2 = self.spectral(spec)
-        outputs = self._vit_features(rgb, q=q, use_injectors=True)
+        if self.use_spectral_branch:
+            q, c1, c2 = self.spectral(spec)
+            outputs = self._vit_features(rgb, q=q, use_injectors=True)
+        else:
+            q = c1 = c2 = None
+            outputs = self._vit_features(rgb, q=None, use_injectors=False)
         pyramid = self._pyramid(outputs, c2)
         queries = self.reins.linked_queries()
         if labels is None:
@@ -126,7 +135,12 @@ class TreeFinderDGModel(nn.Module):
         cls_prob = F.softmax(cls_predictions[-1], dim=-1)[..., :-1]
         mask_prob = mask_predictions[-1].sigmoid()
         semantic_score = torch.einsum("bqc,bqhw->bchw", cls_prob, mask_prob)
-        refined_logits = self.refine(semantic_score, c1)
+        if self.use_c1_refine and self.refine is not None and c1 is not None:
+            refined_logits = self.refine(semantic_score, c1)
+        else:
+            s = F.interpolate(
+                semantic_score, size=(256, 256), mode="bilinear", align_corners=False)
+            refined_logits = torch.log(s.clamp_min(1e-6))
         assert self._last_mask_features is not None
         return {
             "cls_predictions": cls_predictions,

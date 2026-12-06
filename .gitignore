@@ -26,3 +26,38 @@ __pycache__/
 *.pem
 *.key
 secrets*.json
+
+# Worklogs
+worklog/
+
+# Paper manuscripts, drafts, figures, and supplements
+paper/
+figure/
+output/
+SNAG_Mathematical_Formulations.pdf
+SNAG_Mathematical_Formulations.tex
+build_math_supplement_pdf.py
+generate_paper_figures.py
+
+# HuggingFace, Colab, Kaggle HF-eval/inference helpers, and internal scripts
+generate_hf_notebooks.py
+generate_dual_threshold_eval_notebook.py
+create_colab_bundle.py
+README_COLAB.md
+SNAG_Inference_Colab.ipynb
+SNAG_Inference_Kaggle.ipynb
+SNAG_DualThreshold_Eval_Kaggle.ipynb
+SNAG_Paper_Qualitative_Kaggle.ipynb
+notebooks/ablation/09_Ablation_DualThreshold_Eval_HF_Kaggle.ipynb
+treefinder_dinol16_scenario_notebooks/09_test_from_huggingface.ipynb
+treefinder_dinol16_scenario_notebooks/build_notebooks.py
+treefinder_dinol16_scenario_notebooks/README_VI.md
+scripts/
+
+# Local checkpoints, W&B exports, Vast snapshots, and zip archives
+checkpoint/
+wandb_export/
+vast_single_gpu_*/
+vast_*/
+VAST_FOREST_TRAINING_GUIDE.md
+*.zip

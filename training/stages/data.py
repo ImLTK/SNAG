@@ -20,7 +20,8 @@ stats, source_positive = scan_east_training(
 aux_path = Path(TREEFINDER_ROOT) / "tile_info224_v3_aux.csv"
 aux_metadata = pd.read_csv(aux_path) if aux_path.is_file() else None
 domain_info = choose_east_domain_key(BASE_DATASETS["train"], cached_load_tile,
-                                     aux_metadata, positive_flags=source_positive)
+                                     aux_metadata, positive_flags=source_positive,
+                                     scenario=PILOT_TASK)
 print("East spectral stats:", stats)
 print("Source prototype domain:", {k: v for k, v in domain_info.items()
                                    if k not in ("ids", "positive")})

@@ -2,7 +2,7 @@ assert SANITY_PASSED and TINY_RESULT["passed"]
 if RUN_FULL_TRAINING:
     seed_all(SEED)
     batch_sampler.set_epoch(0, 0)
-    model = TreeFinderDGModel(converted_dino, MODEL_CONFIG).to(DEVICE)
+    model = TreeFinderDGModel(converted_dino, MODEL_CONFIG, **MODEL_KWARGS).to(DEVICE)
     PARAMETER_COUNTS = assert_parameter_policy(model)
     import pilot_runtime
     calibration_rng = rng_state()
@@ -25,7 +25,6 @@ if RUN_FULL_TRAINING:
     )
     if LOSS_STRATEGY != FIXED_LOSS_STRATEGY:
         pilot_runtime.configure_training_schedule(training_schedule)
-    WANDB_RUN_NAME = WANDB_RUN_NAME + f"__batch{selected_batch}__micro{execution['microbatch']}"
     del probe
     gc.collect(); torch.cuda.empty_cache()
     restore_rng(calibration_rng)
@@ -34,6 +33,9 @@ if RUN_FULL_TRAINING:
                              pin_memory=True, generator=torch.Generator().manual_seed(SEED))
     actual_config = {
         "task": PILOT_TASK, "seed": SEED,
+        "ablation_id": ABLATION_ID,
+        "ablation_flags": ABLATION_FLAGS,
+        "spectral_mode": SPECTRAL_MODE,
         "loss_strategy": LOSS_STRATEGY,
         "execution_policy": execution['policy'],
         "execution": execution,
@@ -66,6 +68,8 @@ if RUN_FULL_TRAINING:
         "prototype_domain_key": domain_info["key"],
         "minimum_resume_iteration": MIN_RESUME_ITERATION,
         "pilot_stop_after_iteration": PILOT_STOP_AFTER_ITERATION,
+        "max_runtime_hours": MAX_RUNTIME_HOURS,
+        "checkpoints_only": CHECKPOINTS_ONLY,
         "source_spectral_stats": stats,
         "dino_checkpoint_sha256": DINO_CHECKPOINT_SHA256,
         "accumulation_steps": selected_batch // execution['microbatch'],
@@ -105,7 +109,13 @@ if RUN_FULL_TRAINING:
                            global_metrics, rng_state, restore_rng,
                            OUTPUT_ROOT, actual_config, RESUME_CHECKPOINT)
     print(json.dumps(RESULT, indent=2))
-    result_path = Path(OUTPUT_ROOT)/"result.json"
-    result_path.write_text(json.dumps(RESULT, indent=2), encoding="utf-8")
+    if RESULT.get("status") == "completed_checkpoints_only":
+        print("Checkpoints-only mode: skipped result.json; kept only best.pt and last.pt.", flush=True)
+    elif RESULT.get("status") == "paused_for_time_limit":
+        status_path = Path(OUTPUT_ROOT) / "session_status.json"
+        status_path.write_text(json.dumps(RESULT, indent=2), encoding="utf-8")
+    else:
+        result_path = Path(OUTPUT_ROOT)/"result.json"
+        result_path.write_text(json.dumps(RESULT, indent=2), encoding="utf-8")
 else:
     print("Full training disabled; no West result exists.")

@@ -46,6 +46,9 @@ def resolve_training_schedule(training_samples, execution):
 
     steps_per_epoch = math.ceil(training_samples / execution["effective_batch"])
     budget = min(MAX_UPDATES_CAP, EPOCHS * steps_per_epoch)
+    validation_interval = min(VALIDATION_UPDATE_CAP, steps_per_epoch)
+    early_stopping_patience = EARLY_STOPPING_PATIENCE
+    min_early_stop_iteration = max(WARMUP_UPDATES, DEFAULT_PROTOTYPE_THRESHOLD + 1)
     return {
         **execution,
         "schedule_version": SCHEDULE_VERSION,
@@ -66,9 +69,10 @@ def resolve_training_schedule(training_samples, execution):
         "poly_power": POLY_POWER,
         "prototype_threshold_updates": DEFAULT_PROTOTYPE_THRESHOLD,
         "prototype_start_update": DEFAULT_PROTOTYPE_THRESHOLD + 1,
-        "validation_interval": min(VALIDATION_UPDATE_CAP, steps_per_epoch),
+        "validation_interval": validation_interval,
         "checkpoint_interval": CHECKPOINT_INTERVAL,
-        "early_stopping_patience": EARLY_STOPPING_PATIENCE,
+        "early_stopping_patience": early_stopping_patience,
+        "min_early_stop_iteration": min_early_stop_iteration,
         "amp_growth_interval": AMP_GROWTH_INTERVAL,
     }
 
@@ -113,4 +117,6 @@ def print_training_schedule(schedule):
     print(f"validation_every: {schedule['validation_interval']}", flush=True)
     print(f"checkpoint_every: {schedule['checkpoint_interval']}", flush=True)
     print(f"early_stop_patience: {schedule['early_stopping_patience']}", flush=True)
+    if "min_early_stop_iteration" in schedule:
+        print(f"min_early_stop_iteration: {schedule['min_early_stop_iteration']}", flush=True)
     print(f"checkpointing: {schedule['checkpointing']}", flush=True)

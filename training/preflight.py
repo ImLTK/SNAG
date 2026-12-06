@@ -1,9 +1,8 @@
-"""Fail before preprocessing if the RTX 4090 or CUDA operators are unavailable."""
+"""Fail before preprocessing if CUDA or compiled MMCV operators are unavailable."""
 def check():
     import json,sys,torch,mmcv
     assert torch.cuda.is_available(), 'CUDA required'
-    assert torch.cuda.device_count()==1, 'Expose one GPU using CUDA_VISIBLE_DEVICES=0'
-    assert 'RTX 4090' in torch.cuda.get_device_name(), 'Production run requires RTX 4090'
+    assert torch.cuda.device_count()>=1, 'At least one CUDA GPU is required'
     from mmcv.ops import point_sample, MultiScaleDeformableAttention
     x=torch.randn(1,1,8,8,device='cuda',requires_grad=True)
     point_sample(x,torch.rand(1,16,2,device='cuda')).sum().backward()

@@ -429,13 +429,26 @@ class PilotDataset(torch.utils.data.Dataset):
         return result
 
 
+SCENARIO_DOMAIN_KEYS = {
+    "forest": ("TreeTypes", "ClimateType", "State"),
+    "forest_hard": ("ClimateType", "State"),
+    "colorado": ("ClimateType", "State"),
+    "climate": ("State", "TreeTypes", "ClimateType"),
+    "climate_hard": ("State", "TreeTypes", "ClimateType"),
+}
+
+
 def choose_east_domain_key(train_dataset, load_tile, aux_metadata=None,
-                           min_positive_patches=20, positive_flags=None):
-    """Choose PDF Table 12.5b climate primary, state fallback, East only."""
+                           min_positive_patches=20, positive_flags=None,
+                           scenario=None):
+    """Choose PDF Table 12.5b source domain key safely without column collisions."""
     frame = train_dataset.df.copy()
     if aux_metadata is not None:
-        frame = frame.merge(aux_metadata[["FileName", "ClimateType"]],
-                            on="FileName", how="left", validate="one_to_one")
+        missing_cols = [col for col in ("ClimateType", "TreeTypes", "State")
+                        if col in aux_metadata.columns and col not in frame.columns]
+        if missing_cols:
+            frame = frame.merge(aux_metadata[["FileName", *missing_cols]],
+                                on="FileName", how="left", validate="one_to_one")
     if positive_flags is None:
         positive = []
         for path in train_dataset.paths:
@@ -445,7 +458,8 @@ def choose_east_domain_key(train_dataset, load_tile, aux_metadata=None,
         positive = list(positive_flags)
         assert len(positive) == len(train_dataset.paths)
     frame["positive_patch"] = positive
-    for key in ("ClimateType", "State"):
+    candidate_keys = SCENARIO_DOMAIN_KEYS.get(scenario, ("ClimateType", "State"))
+    for key in candidate_keys:
         if key not in frame:
             continue
         counts = frame.groupby(key, dropna=True)["positive_patch"].sum()

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "source_tile_dir": "/kaggle/input/datasets/zhihaow/tree-finder/tiles224_v3/tiles224_v3",
+  "digests": {
+    "train": "dae867e59c8f0cece6cb391b333207f6d47c695de28edb5490319e8de729e093",
+    "val": "b39043a20f6daa4689e824729a9e7c001e9965c872c53021629533c7a1edd343",
+    "test": "0313e0e6a7086f249defddf67e06f9312124e3f2e446852a8d6f6069cbdaa760"
+  },
+  "counts": {
+    "train": 8324,
+    "val": 925,
+    "test": 6240
+  },
+  "shape": [
+    5,
+    224,
+    224
+  ],
+  "dtype": "|u1",
+  "metadata_sha256": "50a18bb07cc7498ce5bd24ea9e1c2afaba08a1f370cc806c32e9eb63b6256616",
+  "aux_metadata_sha256": "54ae9d9f29bd40d3faa0349ffb20545b3fc180bb6fc9aa353915e3cbc7a0cbde"
+}

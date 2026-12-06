@@ -23,19 +23,118 @@ def project_python_hashes(root):
     return {path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(paths)}
 
+def _stage_external_resume(resume_from, folder):
+    """Stage a checkpoint (and sidecars) from a read-only Kaggle input into folder."""
+    import shutil, zipfile
+    src = Path(resume_from)
+    if not src.exists():
+        raise FileNotFoundError(f'Resume source does not exist: {src}')
+    staged_dir = folder / 'resumed_from_input'
+    staged_dir.mkdir(parents=True, exist_ok=True)
+    # Find latest.pt (file or Kaggle-extracted zip dir)
+    if src.is_file() and src.name == 'latest.pt':
+        latest_src = src
+        run_dir = src.parent
+    elif (src / 'data.pkl').is_file() and (src / 'version').is_file():
+        latest_src = src
+        run_dir = src.parent
+    else:
+        candidates = sorted(
+            [p for p in [src / 'latest.pt', *src.glob('*/latest.pt'), *src.glob('*/*/latest.pt')]
+             if p.is_file() or ((p / 'data.pkl').is_file() and (p / 'version').is_file())],
+            key=lambda p: p.stat().st_mtime,
+        )
+        if not candidates:
+            raise FileNotFoundError(f'No latest.pt found under --resume-from {src}')
+        latest_src = candidates[-1]
+        run_dir = latest_src.parent
+    def _copy_or_repack(item_src, dst_file):
+        if item_src.is_file():
+            shutil.copyfile(item_src, dst_file)
+        elif item_src.is_dir() and (item_src / 'data.pkl').is_file():
+            entries = sorted(p for p in item_src.rglob('*') if p.is_file())
+            tmp = dst_file.with_suffix('.pt.tmp')
+            with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as zf:
+                for entry in entries:
+                    zf.write(entry, dst_file.stem + '/' + entry.relative_to(item_src).as_posix())
+            os.replace(tmp, dst_file)
+        else:
+            return False
+        sha_src = item_src.with_suffix('.pt.sha256')
+        sha_dst = dst_file.with_suffix('.pt.sha256')
+        if sha_src.is_file():
+            shutil.copyfile(sha_src, sha_dst)
+        else:
+            digest = hashlib.sha256()
+            with dst_file.open('rb') as stream:
+                for chunk in iter(lambda: stream.read(8 * 1024 * 1024), b''):
+                    digest.update(chunk)
+            sha_dst.write_text(digest.hexdigest() + '\n', encoding='ascii')
+        return True
+    latest_dst = staged_dir / 'latest.pt'
+    _copy_or_repack(latest_src, latest_dst)
+    for best_cand in (run_dir / 'best.pt', run_dir.parent / 'best.pt'):
+        if best_cand.exists():
+            _copy_or_repack(best_cand, staged_dir / 'best.pt')
+            break
+    for meta_name in ('identity.json', 'source_scan.json'):
+        if not (folder / meta_name).is_file():
+            for parent in (run_dir, run_dir.parent, src):
+                if (parent / meta_name).is_file():
+                    shutil.copyfile(parent / meta_name, folder / meta_name)
+                    break
+    return str(latest_dst)
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--scenario',required=True)
-    parser.add_argument('--seed',type=int,required=True,choices=[42,2025,2026])
+    parser.add_argument('--seed',type=int,required=True)
     parser.add_argument('--data',required=True)
     parser.add_argument('--output',required=True)
+    parser.add_argument('--ablation-config',default=None,
+                        help='Optional JSON path specifying ablation_id and model_flags')
+    parser.add_argument('--spectral-mode',default=None,
+                        choices=['rgb_nir_ndvi','rgb_only','nir_ndvi_only'],
+                        help='Spectral input mode (default: nir_ndvi_only when --ablation-config is set, else rgb_nir_ndvi)')
     parser.add_argument('--tune-only',action='store_true',help='Benchmark execution without starting experiment training')
     parser.add_argument('--loss-strategy',choices=[FIXED_LOSS_STRATEGY,HYBRID_GRADNORM_STRATEGY],
                         default=FIXED_LOSS_STRATEGY,
                         help='Proposal fixed objective by default; GradNorm requires explicit selection')
+    parser.add_argument('--max-runtime-hours',type=float,default=None,
+                        help='Gracefully save latest.pt and pause before Kaggle 12h limit (e.g. 11.2)')
+    parser.add_argument('--resume-from',default=None,
+                        help='Optional path to previous session folder or latest.pt (e.g. /kaggle/input/...)')
+    parser.add_argument('--cache-source',default=None,
+                        help='Optional path to pre-built decoded_tiles_v1 cache folder')
+    parser.add_argument('--checkpoints-only',action='store_true',
+                        help='Skip final test eval and keep only best.pt + last.pt in scenario seed folder')
     args=parser.parse_args()
-    if args.scenario!='random' and args.seed!=42:
-        parser.error('Domain scenarios use seed42 only; three seeds are reserved for Random')
+    spectral_mode = args.spectral_mode or 'rgb_nir_ndvi'
+    ablation_id = {
+        'nir_ndvi_only': 'nir_ndvi',
+        'rgb_nir_ndvi': '5channels',
+        'rgb_only': 'rgb_only',
+    }[spectral_mode]
+    ablation_flags = {
+        'use_spectral_branch': True,
+        'use_c2_skip': True,
+        'use_c1_refine': True,
+        'use_mim': True,
+        'use_proto': True,
+    }
+    if args.ablation_config:
+        ab_cfg = json.loads(Path(args.ablation_config).read_text(encoding='utf-8'))
+        ablation_id = ab_cfg.get('ablation_id', Path(args.ablation_config).stem)
+        ablation_flags.update(ab_cfg.get('model_flags', {}))
+        spectral_mode = args.spectral_mode or ab_cfg.get('spectral_mode', 'nir_ndvi_only')
+    model_kwargs = {
+        'spectral_mode': spectral_mode,
+        'use_spectral_branch': bool(ablation_flags['use_spectral_branch']),
+        'use_c2_skip': bool(ablation_flags['use_c2_skip']),
+        'use_c1_refine': bool(ablation_flags['use_c1_refine']),
+        'use_mim': bool(ablation_flags['use_mim']),
+    }
     from logging_config import load_logging_env,run_name
     load_logging_env(ROOT/'.env')
     import preflight
@@ -43,17 +142,22 @@ def main():
     folder=Path(args.output)/args.scenario/f'seed_{args.seed}'
     folder.mkdir(parents=True,exist_ok=True)
     checkpoints=sorted(folder.glob('*/latest.pt'),key=lambda p:p.stat().st_mtime)
-    resume=str(checkpoints[-1]) if checkpoints else None
+    if checkpoints:
+        resume=str(checkpoints[-1])
+    elif args.resume_from:
+        resume=_stage_external_resume(args.resume_from, folder)
+    else:
+        resume=None
     env=globals().copy()
     env.update(DATA_ROOT=args.data,OUTPUT_ROOT=str(folder),SEED=args.seed,PILOT_TASK=args.scenario,
-        LOSS_STRATEGY=args.loss_strategy,
-        WANDB_PROJECT=os.environ.get('WANDB_PROJECT','treefinder-main'),
+        ABLATION_ID=ablation_id,ABLATION_FLAGS=ablation_flags,SPECTRAL_MODE=spectral_mode,MODEL_KWARGS=model_kwargs,
+        LOSS_STRATEGY=args.loss_strategy,MAX_RUNTIME_HOURS=args.max_runtime_hours,CHECKPOINTS_ONLY=args.checkpoints_only,
+        WANDB_PROJECT=os.environ.get('WANDB_PROJECT','treefinder-dino'),
         WANDB_ENTITY=os.environ.get('WANDB_ENTITY') or 'gdkiet2006-fpt-university',
-        WANDB_RUN_NAME=run_name(args.scenario,args.seed,resume is not None,args.loss_strategy)
-                       + ('__fixed_proposal_eb8' if args.loss_strategy==FIXED_LOSS_STRATEGY else '__ablation_eb8'),
+        WANDB_RUN_NAME=run_name(args.scenario,args.seed,resume is not None,args.loss_strategy,variant=ablation_id),
         RUN_SANITY_CHECK=True,RUN_TINY_OVERFIT_TEST=True,RUN_FULL_TRAINING=True,
         MIN_RESUME_ITERATION=None,PILOT_STOP_AFTER_ITERATION=None,RESUME_CHECKPOINT=resume,
-        ORIGINAL_RESUME_CHECKPOINT=Path(resume) if resume else None,CACHE_SOURCE_ROOT=None,
+        ORIGINAL_RESUME_CHECKPOINT=Path(resume) if resume else None,CACHE_SOURCE_ROOT=args.cache_source,
         PRETRAINED_DINO_PATH=None,SCALE_DISTRIBUTION='Uniform(0.75, 1.25)',RUN={'num_workers':0})
     # A fresh EB8 run reads and validates this instance's own TreeFinder TIFFs.
     # Resume may reuse only its own digest-bound cache.
@@ -93,10 +197,12 @@ def main():
     # A crash before the first recovery checkpoint leaves identity.json behind.
     # Rebuild the run from iteration zero; the identity comparison below still
     # rejects changed data, source, objective, schedule, or execution.
-    env['SHARED_WEIGHT_ROOT']=str(Path(args.output)/'weights')
+    env['SHARED_WEIGHT_ROOT']=str((Path(args.output).parent/'_shared_weights') if args.checkpoints_only else (Path(args.output)/'weights'))
     for s,ds in datasets.items(): print(s,len(ds))
     env['verify_tiles'](datasets,load_tile,full_scan=False)
     stage('cache'); stage('data'); stage('weights')
+    if not ablation_flags['use_proto']:
+        env['domain_info']['prototype_enabled'] = False
     if not args.tune_only:
         stage('sanity'); stage('tiny')
     if resume is not None:
@@ -113,7 +219,7 @@ def main():
         env['DINO_CHECKPOINT_SHA256']=json.loads(path.read_text()).get('dino_checkpoint_sha256')
     else:
         if args.loss_strategy==FIXED_LOSS_STRATEGY:
-            trial_model=TreeFinderDGModel(env['converted_dino'],env['MODEL_CONFIG']).to(env['DEVICE'])
+            trial_model=TreeFinderDGModel(env['converted_dino'],env['MODEL_CONFIG'],**model_kwargs).to(env['DEVICE'])
             trial_raw=None
             from torch.nn import functional as F
             for candidate_index,candidate in enumerate(env['train_loader']):
@@ -154,6 +260,7 @@ def main():
         print('Execution benchmark complete. No experiment optimizer update was retained.')
         return
     identity={'scenario':args.scenario,'seed':args.seed,'data':str(Path(args.data).resolve()),
+              'ablation_id':ablation_id,'ablation_flags':ablation_flags,'spectral_mode':spectral_mode,
               'config_sha256':hashlib.sha256((ROOT/'configs'/f'{configs[args.scenario]}.yaml').read_bytes()).hexdigest(),
               'split_sha256':hashlib.sha256(json.dumps(ids,sort_keys=True).encode('utf-8')).hexdigest(),
               'execution':{key:execution[key]
@@ -173,7 +280,14 @@ def main():
               'torch':torch.__version__,'cuda':torch.version.cuda,
               'source':project_python_hashes(ROOT)}
     if path.exists():
-        if json.loads(path.read_text()) != identity:
+        saved_id = json.loads(path.read_text())
+        if args.resume_from:
+            # Allow Kaggle mount-path differences across sessions if split/config/schedule match.
+            saved_cmp = {k: v for k, v in saved_id.items() if k != 'data'}
+            curr_cmp = {k: v for k, v in identity.items() if k != 'data'}
+            if saved_cmp != curr_cmp:
+                raise ValueError('Run identity differs from the existing checkpoint; use a fresh output root')
+        elif saved_id != identity:
             raise ValueError('Run identity differs from the existing checkpoint; use a fresh output root')
     else:
         path.write_text(json.dumps(identity,indent=2))
@@ -183,11 +297,17 @@ def main():
                 training_schedule=training_schedule,
                 resume_schedule=env.get('RESUME_SCHEDULE'))
     stage('train')
-    result=json.loads((folder/'result.json').read_text())
-    result['scenario']=args.scenario
-    result['test_domain_metrics']=result['west_all_metrics']
-    result['note']='west_* are legacy pilot key names; test domain is defined in split.json'
-    (folder/'result.json').write_text(json.dumps(result,indent=2))
+    if (folder/'result.json').is_file():
+        result=json.loads((folder/'result.json').read_text())
+        result['scenario']=args.scenario
+        result['test_domain_metrics']=result['west_all_metrics']
+        result['test_domain_metrics_fixed_0p5']=result.get('test_all_metrics_fixed_0p5')
+        result['note']='west_* are legacy pilot key names; test domain is defined in split.json'
+        (folder/'result.json').write_text(json.dumps(result,indent=2))
+    elif args.checkpoints_only and (folder/'best.pt').is_file() and (folder/'last.pt').is_file():
+        print('Exported clean checkpoints:', folder/'best.pt', 'and', folder/'last.pt', flush=True)
+    elif (folder/'session_status.json').is_file():
+        print('Paused cleanly before session time limit; see', folder/'session_status.json', flush=True)
     env.clear(); gc.collect(); torch.cuda.empty_cache()
 
 if __name__=='__main__': main()
