@@ -177,7 +177,7 @@ def prototype_replay_preflight(model, batch):
 
 
 def _train_step_once(model, batch, optimizer, scaler, iteration, proto_enabled,
-                     micro_size=1, audit_callback=None):
+                     micro_size=1, audit_callback=None, include_mim=True):
     model.train()
     optimizer.zero_grad(set_to_none=True)
     batch_size = len(batch["rgb"])
@@ -214,14 +214,17 @@ def _train_step_once(model, batch, optimizer, scaler, iteration, proto_enabled,
         scaler.scale(scaled_loss).backward()
         del output, loss, scaled_loss
         model._last_mask_features = None
-        with torch.autocast(device_type="cuda", dtype=torch.float16):
-            reconstructed, pixel_mask = model.forward_mim(micro["rgb"])
-        auxiliary = mim_loss(reconstructed.float(), micro["mim_target"],
-                             pixel_mask, micro["valid"])
-        if not torch.isfinite(auxiliary):
-            raise FloatingPointError(f"Nonfinite MIM loss at iteration {iteration}")
-        scaler.scale(auxiliary * contribution).backward()
-        parts["mim"] = float(auxiliary.detach())
+        if include_mim:
+            with torch.autocast(device_type="cuda", dtype=torch.float16):
+                reconstructed, pixel_mask = model.forward_mim(micro["rgb"])
+            auxiliary = mim_loss(reconstructed.float(), micro["mim_target"],
+                                 pixel_mask, micro["valid"])
+            if not torch.isfinite(auxiliary):
+                raise FloatingPointError(f"Nonfinite MIM loss at iteration {iteration}")
+            scaler.scale(auxiliary * contribution).backward()
+            parts["mim"] = float(auxiliary.detach())
+        else:
+            parts["mim"] = 0.0
         for key, value in parts.items():
             aggregated[key] = aggregated.get(key, 0.) + value * contribution
     scaler.unscale_(optimizer)
@@ -253,13 +256,14 @@ def _train_step_once(model, batch, optimizer, scaler, iteration, proto_enabled,
 
 
 def train_step(model, batch, optimizer, scaler, iteration, proto_enabled,
-               micro_size=1, audit_callback=None):
+               micro_size=1, audit_callback=None, include_mim=True):
     """Retry the same effective batch if FP16 loss scaling overflows."""
     for attempt in range(9):
         rng = _rng_state()
         try:
             return _train_step_once(model, batch, optimizer, scaler, iteration,
-                                    proto_enabled, micro_size, audit_callback)
+                                    proto_enabled, micro_size, audit_callback,
+                                    include_mim=include_mim)
         except FloatingPointError as exc:
             if not str(exc).startswith(("AMP overflow", "AMP skipped optimizer step")):
                 raise
@@ -272,7 +276,7 @@ def train_step(model, batch, optimizer, scaler, iteration, proto_enabled,
             _restore_rng(rng)
 
 
-def choose_execution_config(model, batch, proto_enabled):
+def choose_execution_config(model, batch, proto_enabled, include_mim=True):
     """Time no-update steps across microbatch and activation recomputation."""
     saved_rng = _rng_state()
     original_checkpointing = model.gradient_checkpointing
@@ -294,7 +298,8 @@ def choose_execution_config(model, batch, proto_enabled):
                 # Exercise the later prototype path too; SGD(lr=0) leaves
                 # model weights and the real AdamW optimizer untouched.
                 train_step(model, batch, trial_optimizer, trial_scaler,
-                           2001 if proto_enabled else 1, proto_enabled, size)
+                           2001 if proto_enabled else 1, proto_enabled, size,
+                           include_mim=include_mim)
                 torch.cuda.synchronize(batch["rgb"].device)
                 elapsed = time.monotonic() - started
                 peak = torch.cuda.max_memory_allocated(batch["rgb"].device)
@@ -690,6 +695,7 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
     # would change its shuffle, so the checkpoint stores epoch_batch. The
     # domain sampler is stochastic; complete RNG recovery is at step boundary.
     prototype_preflight_done = not run_config["prototype_enabled"]
+    include_mim = run_config.get("include_mim", True)
     micro_batch_size = None
     while progress["iteration"] < budget and progress["no_improve"] < 5:
         fetch_started = time.monotonic()
@@ -708,14 +714,16 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
             prototype_preflight_done = True
         if micro_batch_size is None and batch["valid"].any():
             micro_batch_size = choose_execution_config(
-                model, batch, run_config["prototype_enabled"])
+                model, batch, run_config["prototype_enabled"],
+                include_mim=include_mim)
         iteration = progress["iteration"] + 1
         torch.cuda.reset_peak_memory_stats(device)
         cpu_started = time.process_time()
         step_started = time.monotonic()
         parts, grad_norm = train_step(model, batch, optimizer, scaler,
                                       iteration, run_config["prototype_enabled"],
-                                      micro_batch_size or 1)
+                                      micro_batch_size or 1,
+                                      include_mim=include_mim)
         step_seconds = time.monotonic() - step_started
         step_cpu_cores = (time.process_time() - cpu_started) / max(step_seconds, 1e-9)
         peak_vram_gib = torch.cuda.max_memory_allocated(device) / 2**30

@@ -1,0 +1,25 @@
+{
+  "ablation_id": "ablation_2_plus_spectral_inj",
+  "description": "Ablation +(a): DINOv2-L-Rein 512x512 + gated NIR-NDVI branch and positional injectors (no C2 skip, no C1 refinement, no MIM, no prototype loss).",
+  "vast_machine": "vast-2",
+  "model_flags": {
+    "use_spectral_branch": true,
+    "use_c2_skip": false,
+    "use_c1_refine": false,
+    "use_mim": false,
+    "use_proto": false
+  },
+  "training": {
+    "img_size": 512,
+    "effective_batch_size": 8,
+    "optimizer": "AdamW",
+    "lr": 1e-4,
+    "weight_decay": 0.05,
+    "warmup_iterations": 1500,
+    "poly_power": 0.9,
+    "max_iterations": 30000,
+    "max_epochs": 40,
+    "seed": 42,
+    "scenarios": ["e_to_w", "climate"]
+  }
+}

@@ -45,11 +45,14 @@ def parameters_by_component(model):
     out = {}
     for name in ("backbone", "reins", "spectral", "injectors", "skip",
                  "decode_head", "refine", "mim_head"):
-        module = getattr(model, name)
+        module = getattr(model, name, None)
+        if module is None:
+            out[name] = {"total": 0, "trainable": 0, "frozen": 0, "active": False}
+            continue
         total = sum(p.numel() for p in module.parameters())
         trainable = sum(p.numel() for p in module.parameters() if p.requires_grad)
         out[name] = {"total": total, "trainable": trainable,
-                     "frozen": total - trainable}
+                     "frozen": total - trainable, "active": True}
     return out
 
 
@@ -57,7 +60,7 @@ def assert_parameter_policy(model):
     report = parameters_by_component(model)
     assert report["backbone"]["trainable"] == 0
     for name, counts in report.items():
-        if name != "backbone":
+        if name != "backbone" and counts.get("active", True):
             assert counts["trainable"] > 0, name
     print("Parameter counts:", json.dumps(report, indent=2))
     return report
@@ -105,19 +108,22 @@ def to_device(batch, device):
 def one_loss(model, batch, iteration, prototype_enabled, proto_bridge=None,
              include_mim=True, prototype_threshold=DEFAULT_PROTOTYPE_THRESHOLD):
     rgb, spec, label = (batch[k] for k in ("rgb", "spec", "label"))
+    use_c1_refine = getattr(model, "use_c1_refine", True)
+    use_mim = include_mim and getattr(model, "use_mim", True)
     with torch.autocast(device_type="cuda", dtype=torch.float16):
         output = model.forward_main(rgb, spec, label)
-        if include_mim:
+        if use_mim:
             reconstructed, pixel_mask = model.forward_mim(rgb)
     m2f = mask2former_loss(model.decode_head,
                             [x.float() for x in output["cls_predictions"]],
                             [x.float() for x in output["mask_predictions"]], label)
-    ref = refinement_loss(output["refined_logits"].float(), label)
+    ref = (refinement_loss(output["refined_logits"].float(), label)
+           if use_c1_refine else m2f["m2f/total"].new_zeros(()))
     mim = (mim_loss(reconstructed.float(), batch["mim_target"], pixel_mask,
-                    batch["valid"]) if include_mim else ref.new_zeros(()))
+                    batch["valid"]) if use_mim else ref.new_zeros(()))
     fixed_m2f = M2F_FIXED_COEFFICIENT * m2f["m2f/total"]
-    auxiliary_ref = AUXILIARY_COEFFICIENTS["ref"] * ref
-    auxiliary_mim = AUXILIARY_COEFFICIENTS["mim"] * mim
+    auxiliary_ref = (AUXILIARY_COEFFICIENTS["ref"] * ref) if use_c1_refine else ref.new_zeros(())
+    auxiliary_mim = (AUXILIARY_COEFFICIENTS["mim"] * mim) if use_mim else ref.new_zeros(())
     total = fixed_m2f + auxiliary_ref + auxiliary_mim
     proto_value = 0.
     proto_contribution = ref.new_zeros(())
@@ -249,16 +255,19 @@ def _train_step_once(model, batch, optimizer, scaler, iteration, proto_enabled,
         scaler.scale(scaled_loss).backward()
         del output, loss, scaled_loss
         model._last_mask_features = None
-        with torch.autocast(device_type="cuda", dtype=torch.float16):
-            reconstructed, pixel_mask = model.forward_mim(micro["rgb"])
-        auxiliary = mim_loss(reconstructed.float(), micro["mim_target"],
-                             pixel_mask, micro["valid"])
-        if not torch.isfinite(auxiliary):
-            raise FloatingPointError(f"Nonfinite MIM loss at iteration {iteration}")
-        scaler.scale(
-            AUXILIARY_COEFFICIENTS["mim"] * auxiliary * contribution
-        ).backward()
-        parts["mim"] = float(auxiliary.detach())
+        if getattr(model, "use_mim", True):
+            with torch.autocast(device_type="cuda", dtype=torch.float16):
+                reconstructed, pixel_mask = model.forward_mim(micro["rgb"])
+            auxiliary = mim_loss(reconstructed.float(), micro["mim_target"],
+                                 pixel_mask, micro["valid"])
+            if not torch.isfinite(auxiliary):
+                raise FloatingPointError(f"Nonfinite MIM loss at iteration {iteration}")
+            scaler.scale(
+                AUXILIARY_COEFFICIENTS["mim"] * auxiliary * contribution
+            ).backward()
+            parts["mim"] = float(auxiliary.detach())
+        else:
+            parts["mim"] = 0.0
         for key, value in parts.items():
             aggregated[key] = aggregated.get(key, 0.) + value * contribution
     scaler.unscale_(optimizer)
@@ -462,6 +471,47 @@ def evaluate_fixed_threshold(model, loader, device, threshold, global_metrics):
     return global_metrics(*(int(value) for value in counts.cpu().tolist()))
 
 
+@torch.no_grad()
+def evaluate_dual_thresholds(model, loader, device, tuned_threshold, global_metrics):
+    """Evaluate held-out target once at both tuned (>= tau*) and TreeFinder fixed (> 0.5)."""
+    model.eval()
+    counts_tuned = torch.zeros(4, dtype=torch.int64, device=device)
+    counts_fixed = torch.zeros(4, dtype=torch.int64, device=device)
+    valid_pixels = torch.zeros((), dtype=torch.int64, device=device)
+    for raw in loader:
+        batch = to_device(raw, device)
+        with torch.autocast(device_type=device.type, dtype=torch.float16,
+                            enabled=device.type == "cuda"):
+            output = model.forward_main(batch["rgb"], batch["spec"])
+        logits = F.interpolate(output["refined_logits"].float(),
+                               size=(224, 224), mode="bilinear", align_corners=False)
+        probability = logits.softmax(1)[:, 1]
+        valid = batch["original_valid"]
+        if not torch.isfinite(probability[valid]).all():
+            raise FloatingPointError("Nonfinite probability on valid target pixels")
+        truth = batch["original_label"] == 1
+        valid_pixels += valid.sum()
+
+        pred_tuned = probability >= tuned_threshold
+        counts_tuned[0] += (pred_tuned & truth & valid).sum()
+        counts_tuned[1] += (pred_tuned & ~truth & valid).sum()
+        counts_tuned[2] += (~pred_tuned & truth & valid).sum()
+        counts_tuned[3] += (~pred_tuned & ~truth & valid).sum()
+
+        # TreeFinder released evaluate.py uses strict > 0.5
+        pred_fixed = probability > 0.5
+        counts_fixed[0] += (pred_fixed & truth & valid).sum()
+        counts_fixed[1] += (pred_fixed & ~truth & valid).sum()
+        counts_fixed[2] += (~pred_fixed & truth & valid).sum()
+        counts_fixed[3] += (~pred_fixed & ~truth & valid).sum()
+    if int(valid_pixels) == 0:
+        raise ValueError("No valid pixels in target test split")
+    return {
+        "tuned": global_metrics(*(int(v) for v in counts_tuned.cpu().tolist())),
+        "fixed_0p5": global_metrics(*(int(v) for v in counts_fixed.cpu().tolist())),
+    }
+
+
 def best_east_threshold(scores, labels):
     # Exact empirical F1 maximization over all observed East valid-pixel scores.
     order = np.argsort(scores)[::-1]
@@ -538,6 +588,10 @@ def load_checkpoint(path, model, optimizer, scheduler, scaler, restore_rng,
             if recorded.get(key) != expected_metadata.get(key):
                 raise ValueError(f"Checkpoint {key} mismatch: "
                                  f"{recorded.get(key)!r} != {expected_metadata.get(key)!r}")
+        if "spectral_mode" in recorded and expected_metadata.get("spectral_mode") is not None:
+            if recorded.get("spectral_mode") != expected_metadata.get("spectral_mode"):
+                raise ValueError(f"Checkpoint spectral_mode mismatch: "
+                                 f"{recorded.get('spectral_mode')!r} != {expected_metadata.get('spectral_mode')!r}")
         if expected_metadata["loss_strategy"] == FIXED_LOSS_STRATEGY:
             if "gradnorm" in payload.get("rng", {}):
                 raise ValueError("Fixed-objective checkpoint contains GradNorm state")
@@ -576,7 +630,7 @@ def safe_wandb_init(config, run_id):
                           name=config["wandb_run_name"], id=run_id,
                           group=f"SNAG-{config['loss_strategy']}/{config['task']}/seed{config['seed']}",
                           job_type="resume" if config.get("resume") else "train",
-                          tags=["SNAG", config['loss_strategy'], "single-GPU", config["task"], f"seed-{config['seed']}"],
+                          tags=["SNAG", config.get("ablation_id", "5channels"), config['loss_strategy'], "single-GPU", config["task"], f"seed-{config['seed']}"],
                           resume="must" if config.get("wandb_resume", config["resume"]) else "never",
                           config={k: v for k, v in config.items() if k != "resume"})
     except Exception as exc:
@@ -619,16 +673,20 @@ def gradient_audit(model):
     report = {}
     for name in ("backbone", "reins", "spectral", "injectors", "skip",
                  "decode_head", "refine", "mim_head"):
-        parameters = list(getattr(model, name).parameters())
+        module = getattr(model, name, None)
+        if module is None:
+            report[name] = {"trainable": 0, "has_grad": False, "grad_norm": 0.0, "active": False}
+            continue
+        parameters = list(module.parameters())
         norm = math.sqrt(sum(float(p.grad.detach().float().square().sum())
                              for p in parameters if p.grad is not None))
         report[name] = {"trainable": sum(p.numel() for p in parameters if p.requires_grad),
                         "has_grad": any(p.grad is not None for p in parameters),
-                        "grad_norm": norm}
+                        "grad_norm": norm, "active": True}
     print("Gradient audit:", json.dumps(report, indent=2))
     assert not report["backbone"]["has_grad"]
     for name in report:
-        if name != "backbone":
+        if name != "backbone" and report[name].get("active", True):
             assert report[name]["has_grad"], f"Disconnected: {name}"
             assert math.isfinite(report[name]["grad_norm"]), \
                 f"Nonfinite unscaled gradient in {name}"
@@ -636,7 +694,10 @@ def gradient_audit(model):
 
 
 def sanity_and_gradient(model, batch, device):
-    """One real East batch through every path and a two-step gate audit."""
+    """One real East batch through every active path and a two-step gate audit."""
+    use_spectral = getattr(model, "use_spectral_branch", True)
+    use_c2_skip = getattr(model, "use_c2_skip", True)
+    use_mim = getattr(model, "use_mim", True)
     valid_indices = batch["valid"].flatten(1).any(1).nonzero(as_tuple=False).flatten()
     if len(valid_indices) == 0:
         raise ValueError("Sanity batch contains no valid East pixels")
@@ -652,43 +713,47 @@ def sanity_and_gradient(model, batch, device):
             lambda _m, _i, o: observed["patch"].append(tuple(o.shape))),
         model.reins.register_forward_hook(
             lambda _m, _i, o: observed["reins"].append(tuple(o.shape))),
-        model.skip.register_forward_hook(
-            lambda _m, _i, o: observed["skip"].append(tuple(o.shape))),
         model.decode_head.pixel_decoder.register_forward_hook(
             lambda _m, _i, o: observed["pixel_decoder"].append(
                 (tuple(o[0].shape), [tuple(x.shape) for x in o[1]]))),
     ]
-    for injector in model.injectors:
-        hooks.append(injector.register_forward_hook(
-            lambda _m, _i, o: observed["injectors"].append(tuple(o.shape))))
+    if use_c2_skip and model.skip is not None:
+        hooks.append(model.skip.register_forward_hook(
+            lambda _m, _i, o: observed["skip"].append(tuple(o.shape))))
+    if use_spectral and model.injectors is not None:
+        for injector in model.injectors:
+            hooks.append(injector.register_forward_hook(
+                lambda _m, _i, o: observed["injectors"].append(tuple(o.shape))))
     with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.float16):
-        q, c1, c2 = model.spectral(sample["spec"])
-        assert q.shape == (1, 1024, 1024)
-        assert c1.shape == (1, 64, 256, 256)
-        assert c2.shape == (1, 128, 128, 128)
+        if use_spectral and model.spectral is not None:
+            q, c1, c2 = model.spectral(sample["spec"])
+            assert q.shape == (1, 1024, 1024)
+            assert c1.shape == (1, 64, 256, 256)
+            assert c2.shape == (1, 128, 128, 128)
         output = model.forward_main(sample["rgb"], sample["spec"], sample["label"])
         assert len(output["cls_predictions"]) == 10
         assert output["cls_predictions"][-1].shape == (1, 100, 3)
         assert output["mask_predictions"][-1].shape == (1, 100, 128, 128)
         assert output["mask_features"].shape == (1, 256, 128, 128)
         assert output["refined_logits"].shape == (1, 2, 256, 256)
-        reconstruction, mask = model.forward_mim(sample["rgb"])
-        assert reconstruction.shape == (1, 4, 512, 512)
-        assert mask.shape == (1, 512, 512)
+        if use_mim:
+            reconstruction, mask = model.forward_mim(sample["rgb"])
+            assert reconstruction.shape == (1, 4, 512, 512)
+            assert mask.shape == (1, 512, 512)
     for hook in hooks:
         hook.remove()
-    assert observed["patch"] == [(1, 1024, 1024)] * 2
-    assert observed["reins"] == [(1, 1025, 1024)] * 48
-    assert observed["injectors"] == [(1, 1025, 1024)] * 4
-    assert observed["skip"] == [(1, 1024, 128, 128)]
+    assert observed["patch"] == [(1, 1024, 1024)] * (2 if use_mim else 1)
+    assert observed["reins"] == [(1, 1025, 1024)] * (48 if use_mim else 24)
+    assert observed["injectors"] == ([(1, 1025, 1024)] * 4 if use_spectral else [])
+    assert observed["skip"] == ([(1, 1024, 128, 128)] if use_c2_skip else [])
     assert observed["pixel_decoder"] == [
         ((1, 256, 128, 128), [(1, 256, 16, 16),
                                (1, 256, 32, 32),
                                (1, 256, 64, 64)])]
     print("Component shape audit:", observed)
-    del q, c1, c2, output, reconstruction, mask
+    del output
     model._last_mask_features = None
-    print("Real-batch tensor shapes match the architecture specification")
+    print("Real-batch tensor shapes match the active ablation specification")
     optimizer = build_optimizer(model)
     scaler = build_grad_scaler()
 
@@ -699,7 +764,8 @@ def sanity_and_gradient(model, batch, device):
             # earlier layers zero gradient. After one update they must move.
             for name in ("reins", "spectral", "injectors", "skip",
                          "decode_head", "refine", "mim_head"):
-                assert audit[name]["grad_norm"] > 0, f"No gradient after gate update: {name}"
+                if audit[name].get("active", True):
+                    assert audit[name]["grad_norm"] > 0, f"No gradient after gate update: {name}"
 
     for iteration in (1, 2):
         train_step(model, sample, optimizer, scaler, iteration, False,
@@ -825,11 +891,15 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
         "execution": execution,
         "training_schedule": schedule,
         "loss_strategy": loss_strategy,
+        "spectral_mode": run_config.get("spectral_mode", "rgb_nir_ndvi"),
+        "ablation_id": run_config.get("ablation_id"),
+        "ablation_flags": run_config.get("ablation_flags"),
         "scenario": run_config["task"],
         "seed": run_config["seed"],
         "effective_batch": execution["effective_batch"],
         "microbatch": execution["microbatch"],
         "accumulation_steps": execution["effective_batch"] // execution["microbatch"],
+        "stats": run_config.get("source_spectral_stats"),
     }
     if resume_checkpoint is not None:
         progress, parent_run_id = load_checkpoint(resume_checkpoint, model, optimizer,
@@ -844,6 +914,19 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
     progress.setdefault("ignored_invalid_samples", 0)
     output_dir = output_root / run_id
     output_dir.mkdir(parents=True, exist_ok=True)
+    if resume_checkpoint is not None:
+        import shutil
+        prev_best = Path(resume_checkpoint).parent / "best.pt"
+        if not prev_best.is_file():
+            older_bests = sorted(output_root.glob("*/best.pt"),
+                                 key=lambda p: p.stat().st_mtime, reverse=True)
+            prev_best = older_bests[0] if older_bests else prev_best
+        if prev_best.is_file() and prev_best.resolve() != (output_dir / "best.pt").resolve():
+            shutil.copy2(prev_best, output_dir / "best.pt")
+            prev_sha = prev_best.with_suffix(".pt.sha256")
+            if prev_sha.is_file():
+                shutil.copy2(prev_sha, output_dir / "best.pt.sha256")
+            print(f"Carried forward prior best.pt into {output_dir} from {prev_best}", flush=True)
     print("Experiment checkpoint directory:", output_dir)
     train_loader.batch_sampler.set_epoch(progress["epoch"], progress["epoch_batch"])
     config = dict(run_config, resume=resume_checkpoint is not None,
@@ -882,7 +965,9 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
                                   if loss_strategy != FIXED_LOSS_STRATEGY else []),
                   prototype_start_iteration=schedule["prototype_start_update"])
     run = safe_wandb_init(config, run_id)
-    if loss_strategy == FIXED_LOSS_STRATEGY and run is None:
+    allow_no_wandb = (os.environ.get("SNAG_ALLOW_NO_WANDB", "0") == "1"
+                      or Path("/kaggle/working").is_dir())
+    if loss_strategy == FIXED_LOSS_STRATEGY and run is None and not allow_no_wandb:
         raise RuntimeError("Production fixed EB8 run requires W&B initialization; "
                            "set WANDB_API_KEY in the private .env and retry")
     (output_dir / "wandb_run.json").write_text(json.dumps({
@@ -891,6 +976,17 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
     }, indent=2, default=str), encoding="utf-8")
     start_time = time.monotonic()
     prior_time = progress.get("training_time_seconds", 0.)
+    max_runtime_hours = run_config.get("max_runtime_hours")
+    max_session_seconds = (float(max_runtime_hours) * 3600.0
+                           if max_runtime_hours is not None else None)
+    post_proto_gate = (max(schedule["warmup_updates"], schedule["prototype_start_update"])
+                       if run_config["prototype_enabled"] else schedule["warmup_updates"])
+    min_es_iter = schedule.get("min_early_stop_iteration", post_proto_gate)
+    progress.setdefault("post_proto_reset_done",
+                        bool(progress["iteration"] >= post_proto_gate
+                             and progress.get("best_iteration") is not None
+                             and progress["best_iteration"] >= post_proto_gate))
+    paused_for_time_limit = False
     iterator = iter(train_loader)
     # Resume at the next batch position; replaying a partially completed epoch
     # would change its shuffle, so the checkpoint stores epoch_batch. The
@@ -998,11 +1094,14 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
             scores, truths, images = validation_probabilities(model, val_loader, device)
             threshold = best_east_threshold(scores, truths)
             metrics = metrics_at_threshold(scores, truths, threshold, global_metrics)
+            metrics_0p5 = metrics_at_threshold(scores, truths, 0.5, global_metrics)
             dead = metrics["dead_tree"]
+            dead_0p5 = metrics_0p5["dead_tree"]
             val_payload = {"val/dead_tree_precision": dead["precision"],
                            "val/dead_tree_recall": dead["recall"],
                            "val/dead_tree_f1": dead["f1"],
                            "val/dead_tree_iou": dead["iou"],
+                           "val/dead_tree_f1_fixed_0p5": dead_0p5["f1"],
                            "val/threshold": threshold,
                            "val/background_f1": metrics["background"]["f1"],
                            "val/mean_f1": metrics["all"]["f1"],
@@ -1011,7 +1110,8 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
                     "a", encoding="utf-8") as validation_log:
                 validation_log.write(json.dumps({"iteration": iteration,
                                                  "threshold": threshold,
-                                                 "metrics": metrics}) + "\n")
+                                                 "metrics": metrics,
+                                                 "metrics_fixed_0p5": metrics_0p5}) + "\n")
             if run is not None and images:
                 try:
                     import wandb
@@ -1025,7 +1125,14 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
                 except Exception as exc:
                     print("W&B image logging failed:", type(exc).__name__)
             safe_log(run, val_payload, step=iteration)
-            print("East validation", iteration, dead, "threshold", threshold)
+            print("Source validation", iteration, dead, "threshold", threshold,
+                  "fixed_0.5_f1", dead_0p5["f1"], flush=True)
+            if iteration >= post_proto_gate and not progress["post_proto_reset_done"]:
+                print(f"Reached post-warmup/prototype gate (iter {iteration} >= {post_proto_gate}); "
+                      f"resetting best_val_f1 so best.pt is guaranteed post-prototype.", flush=True)
+                progress["best_val_f1"] = -1.0
+                progress["no_improve"] = 0
+                progress["post_proto_reset_done"] = True
             if dead["f1"] > progress["best_val_f1"]:
                 progress.update(best_val_f1=dead["f1"], best_iteration=iteration,
                                 best_threshold=threshold, no_improve=0)
@@ -1033,31 +1140,159 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
                 write_checkpoint(output_dir / "best.pt", model, optimizer,
                                  scheduler, scaler, progress, run_id, python_rng,
                                  metadata=checkpoint_metadata)
-            else:
+            elif iteration >= min_es_iter:
                 progress["no_improve"] += 1
+            else:
+                progress["no_improve"] = 0
+                print(f"Early-stopping guard active (iter {iteration} < min_es_iter {min_es_iter}); "
+                      f"no_improve held at 0.", flush=True)
             progress["training_time_seconds"] = prior_time + time.monotonic() - start_time
             write_checkpoint(output_dir / "latest.pt", model, optimizer,
                              scheduler, scaler, progress, run_id, python_rng,
                              metadata=checkpoint_metadata)
-    # West is evaluated once, using the selected East checkpoint and threshold.
+        if max_session_seconds is not None and (time.monotonic() - start_time) >= max_session_seconds:
+            progress["training_time_seconds"] = prior_time + time.monotonic() - start_time
+            latest_path = output_dir / "latest.pt"
+            print(f"[TIME LIMIT] Reached {max_runtime_hours:.2f}h session budget at iter {iteration}/{budget}. "
+                  f"Saving resumable checkpoint to {latest_path}...", flush=True)
+            write_checkpoint(latest_path, model, optimizer,
+                             scheduler, scaler, progress, run_id, python_rng,
+                             metadata=checkpoint_metadata)
+            best_local = output_dir / "best.pt"
+            if not best_local.is_file() and resume_checkpoint is not None:
+                prev_best = Path(resume_checkpoint).parent / "best.pt"
+                if prev_best.is_file():
+                    import shutil
+                    shutil.copyfile(prev_best, best_local)
+                    prev_sha = prev_best.with_suffix(".pt.sha256")
+                    if prev_sha.is_file():
+                        shutil.copyfile(prev_sha, best_local.with_suffix(".pt.sha256"))
+            paused_for_time_limit = True
+            break
+    if paused_for_time_limit:
+        elapsed = prior_time + time.monotonic() - start_time
+        status_payload = {
+            "status": "paused_for_time_limit",
+            "training_completed": False,
+            "iteration": progress["iteration"],
+            "budget_updates": budget,
+            "epoch": progress["epoch"],
+            "best_checkpoint_iteration": progress["best_iteration"],
+            "best_val_dead_tree_f1": progress["best_val_f1"],
+            "best_threshold": progress["best_threshold"],
+            "total_training_time_seconds": elapsed,
+            "checkpoint_directory": str(output_dir),
+            "latest_checkpoint": str(output_dir / "latest.pt"),
+            "best_checkpoint": str(output_dir / "best.pt") if (output_dir / "best.pt").is_file() else None,
+            "wandb_run_id": run_id,
+            "seed": run_config["seed"],
+        }
+        (output_dir / "session_status.json").write_text(json.dumps(status_payload, indent=2), encoding="utf-8")
+        if run is not None:
+            try:
+                run.summary.update(status_payload)
+            finally:
+                try:
+                    run.finish()
+                except Exception:
+                    pass
+        print(f"[TIME LIMIT] Session paused cleanly at iter {progress['iteration']}/{budget}. "
+              f"Attach this output folder in the next Kaggle session to resume.", flush=True)
+        return status_payload
+    # Ensure final-iteration checkpoint exists for last.pt export.
+    latest_path = output_dir / "latest.pt"
+    if not latest_path.is_file():
+        progress["training_time_seconds"] = prior_time + time.monotonic() - start_time
+        write_checkpoint(latest_path, model, optimizer,
+                         scheduler, scaler, progress, run_id, python_rng,
+                         metadata=checkpoint_metadata)
     best_path = output_dir / "best.pt"
     if not best_path.is_file() and resume_checkpoint is not None:
         best_path = Path(resume_checkpoint).parent / "best.pt"
+    if not best_path.is_file():
+        older_bests = sorted(output_root.glob("*/best.pt"),
+                             key=lambda p: p.stat().st_mtime, reverse=True)
+        if older_bests:
+            best_path = older_bests[0]
+    if run_config.get("checkpoints_only", False):
+        import shutil
+        elapsed = prior_time + time.monotonic() - start_time
+        if not best_path.is_file():
+            best_path = latest_path
+        else:
+            verify_checkpoint_digest(best_path)
+        verify_checkpoint_digest(latest_path)
+        final_best = output_root / "best.pt"
+        final_last = output_root / "last.pt"
+        if best_path.resolve() == latest_path.resolve():
+            shutil.copy2(best_path, final_best)
+            os.replace(latest_path, final_last)
+        else:
+            os.replace(best_path, final_best)
+            os.replace(latest_path, final_last)
+        for entry in list(output_root.iterdir()):
+            if entry.name in ("best.pt", "last.pt"):
+                continue
+            if entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                try:
+                    entry.unlink()
+                except OSError:
+                    pass
+        export_summary = {
+            "status": "completed_checkpoints_only",
+            "training_completed": True,
+            "spectral_mode": run_config.get("spectral_mode", "rgb_nir_ndvi"),
+            "best_val_dead_tree_f1": progress["best_val_f1"],
+            "best_checkpoint_iteration": progress["best_iteration"],
+            "best_threshold": progress["best_threshold"],
+            "final_iteration": progress["iteration"],
+            "total_training_time_seconds": elapsed,
+            "best_checkpoint": str(final_best),
+            "last_checkpoint": str(final_last),
+            "seed": run_config["seed"],
+        }
+        if run is not None:
+            try:
+                run.summary.update(export_summary)
+            except Exception as exc:
+                print("W&B summary update failed:", type(exc).__name__)
+            finally:
+                try:
+                    run.finish()
+                except Exception:
+                    pass
+        print(f"[CHECKPOINTS ONLY] Saved {final_best} and {final_last}; cleaned intermediate files.", flush=True)
+        return export_summary
+    # Target test domain is evaluated once at both source-val tuned threshold and TreeFinder fixed > 0.5.
     verify_checkpoint_digest(best_path)
     payload = torch.load(best_path, map_location="cpu", weights_only=False)
     model.load_state_dict(payload["model"], strict=True)
-    west = evaluate_fixed_threshold(model, west_loader, device,
+    dual = evaluate_dual_thresholds(model, west_loader, device,
                                     progress["best_threshold"], global_metrics)
+    west = dual["tuned"]
+    west_0p5 = dual["fixed_0p5"]
     elapsed = prior_time + time.monotonic() - start_time
     peak_memory = torch.cuda.max_memory_allocated(device)
-    result = {"best_val_dead_tree_f1": progress["best_val_f1"],
+    result = {"status": "completed",
+              "training_completed": True,
+              "ablation_id": run_config.get("ablation_id"),
+              "spectral_mode": run_config.get("spectral_mode", "rgb_nir_ndvi"),
+              "best_val_dead_tree_f1": progress["best_val_f1"],
               "best_checkpoint_iteration": progress["best_iteration"],
               "best_threshold": progress["best_threshold"],
               "west_dead_tree_precision": west["dead_tree"]["precision"],
               "west_dead_tree_recall": west["dead_tree"]["recall"],
               "west_dead_tree_f1": west["dead_tree"]["f1"],
               "west_dead_tree_iou": west["dead_tree"]["iou"],
-              "west_all_metrics": west, "total_training_time_seconds": elapsed,
+              "west_all_metrics": west,
+              "test_dead_tree_precision_fixed_0p5": west_0p5["dead_tree"]["precision"],
+              "test_dead_tree_recall_fixed_0p5": west_0p5["dead_tree"]["recall"],
+              "test_dead_tree_f1_fixed_0p5": west_0p5["dead_tree"]["f1"],
+              "test_dead_tree_iou_fixed_0p5": west_0p5["dead_tree"]["iou"],
+              "test_all_metrics_fixed_0p5": west_0p5,
+              "total_training_time_seconds": elapsed,
               "peak_gpu_memory_bytes": peak_memory,
               "wandb_run_id": run_id, "checkpoint_directory": str(output_dir),
               "tiny_overfit_passed": run_config["tiny_overfit_passed"],
@@ -1072,6 +1307,10 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
                    "test/dead_tree_recall": result["west_dead_tree_recall"],
                    "test/dead_tree_f1": result["west_dead_tree_f1"],
                    "test/dead_tree_iou": result["west_dead_tree_iou"],
+                   "test/dead_tree_precision_fixed_0p5": result["test_dead_tree_precision_fixed_0p5"],
+                   "test/dead_tree_recall_fixed_0p5": result["test_dead_tree_recall_fixed_0p5"],
+                   "test/dead_tree_f1_fixed_0p5": result["test_dead_tree_f1_fixed_0p5"],
+                   "test/dead_tree_iou_fixed_0p5": result["test_dead_tree_iou_fixed_0p5"],
                    "test/background_f1": west["background"]["f1"],
                    "test/mean_f1": west["all"]["f1"],
                    "test/accuracy": west["accuracy"]}, step=progress["iteration"] + 1)

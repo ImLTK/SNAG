@@ -1,0 +1,25 @@
+# Shared DINOv2-L/16 + Mask2Former settings. Scenario and seed come from CLI.
+seed: 42
+num_workers: 4
+model:
+  dino_checkpoint: facebook/dinov2-large
+  dino_revision: main
+  dino_layers:
+    - 8
+    - 12
+    - 16
+    - 24
+  mask2former_checkpoint: facebook/mask2former-swin-tiny-ade-semantic
+  mask2former_revision: main
+training:
+  epochs: 100
+  batch_size: 32
+  learning_rate: 0.0001
+  weight_decay: 0.01
+  gamma: 0.95
+  dice_weight: 1.0
+  patience: 5
+wandb:
+  enabled: false
+  entity: gdkiet2006-fpt-university
+  project: treefinder-dino

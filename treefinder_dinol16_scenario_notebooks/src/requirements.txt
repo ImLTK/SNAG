@@ -1,0 +1,10 @@
+# Kaggle accelerator image already supplies CUDA-enabled torch and torchvision.
+# Keep its matching torch/torchvision wheel pair; install these Python packages.
+transformers==4.57.1
+tokenizers==0.22.1
+numpy
+pandas
+scikit-learn
+rasterio
+PyYAML
+wandb

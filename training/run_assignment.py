@@ -13,6 +13,10 @@ ASSIGNMENTS = {
     "e_to_w": (42,),
     "w_to_e": (42,),
     "colorado": (42,),
+    "climate": (42,),
+    "climate_hard": (42,),
+    "forest": (42,),
+    "forest_hard": (42,),
 }
 
 
