@@ -45,10 +45,10 @@ python treefinder_dinol16_scenario_notebooks/src/run.py \
   --stage evaluate --scenario e_to_w --seed 42 --data-root /path/to/treefinder \
   --output-dir ./output/baseline/e_to_w/seed_42 \
   --checkpoint /path/to/trusted/best.pt \
-  --eval-output ./output/baseline/e_to_w/seed_42/result.json
+  --eval-output ./output/baseline/e_to_w/seed_42/paper_result.json
 ```
 
-Pin `dino_revision` and `mask2former_revision` to the **original** recorded Hugging Face revisions for an exact repeat, using the run's `environment.json` and checkpoint metadata if available. A config that uses `main` is not a historical pin. The evaluator rejects incompatible checkpoint identity or split information when present and refuses an audited export when the required legacy split/model provenance is missing. Retain the exact original outputs or explicitly mark these runs as unresolved. Do not assign a new model hash to an old run.
+Pin `dino_revision` and `mask2former_revision` to the **original** recorded Hugging Face revisions for an exact repeat, using the run's `environment.json` and checkpoint metadata if available. A config that uses `main` is not a historical pin. The evaluator rejects incompatible checkpoint identity or split information when present and refuses an audited export if the checkpoint does not record its scenario, seed, and split digest. Retain the exact original outputs or explicitly mark these runs as unresolved. Do not assign a new model hash to an old run.
 
 ## Build Tables 1–3 from recorded results
 
