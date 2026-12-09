@@ -1,4 +1,4 @@
-# SNAG: Spectral-NIR Adapter for Generalizable Dead-Tree Segmentation
+# SNAG: Source-Only, NIR-Aware Generalization for Dead Tree Segmentation
 
 SNAG studies source-only domain generalization for dead-tree segmentation on TreeFinder. The model keeps DINOv2 ViT-L frozen, adapts its RGB features with Rein, and adds a gated spectral branch, a high-resolution skip and refinement, masked reconstruction, and source-domain prototype learning.
 
