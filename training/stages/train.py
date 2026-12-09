@@ -109,13 +109,28 @@ if RUN_FULL_TRAINING:
                            global_metrics, rng_state, restore_rng,
                            OUTPUT_ROOT, actual_config, RESUME_CHECKPOINT)
     print(json.dumps(RESULT, indent=2))
+    # Attach the same identity used for checkpoint checks before publishing artifacts.
+    RESULT.update(scenario=PILOT_TASK, ablation_id=ABLATION_ID, ablation_flags=ABLATION_FLAGS,
+                  spectral_mode=SPECTRAL_MODE, seed=SEED, loss_strategy=LOSS_STRATEGY)
+    identity_path = Path(OUTPUT_ROOT) / "identity.json"
+    if identity_path.is_file():
+        identity_payload = json.loads(identity_path.read_text(encoding="utf-8"))
+        RESULT.update(split_sha256=identity_payload["split_sha256"],
+                      config_sha256=identity_payload["config_sha256"])
+    def write_result(name, result):
+        path = Path(OUTPUT_ROOT) / name
+        staging = path.with_suffix(".json.tmp")
+        staging.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        staging.replace(path)
     if RESULT.get("status") == "completed_checkpoints_only":
-        print("Checkpoints-only mode: skipped result.json; kept only best.pt and last.pt.", flush=True)
+        write_result("checkpoint_export.json", RESULT)
+        print("Checkpoint export has weights and provenance; no test metrics were computed.", flush=True)
     elif RESULT.get("status") == "paused_for_time_limit":
-        status_path = Path(OUTPUT_ROOT) / "session_status.json"
-        status_path.write_text(json.dumps(RESULT, indent=2), encoding="utf-8")
+        write_result("session_status.json", RESULT)
     else:
-        result_path = Path(OUTPUT_ROOT)/"result.json"
-        result_path.write_text(json.dumps(RESULT, indent=2), encoding="utf-8")
+        RESULT["test_domain_metrics"] = RESULT["west_all_metrics"]
+        RESULT["test_domain_metrics_fixed_0p5"] = RESULT["test_all_metrics_fixed_0p5"]
+        RESULT["note"] = "west_* are legacy key names; split.json identifies the test domain"
+        write_result("result.json", RESULT)
 else:
     print("Full training disabled; no West result exists.")

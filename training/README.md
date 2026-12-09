@@ -1,5 +1,5 @@
-# Huấn luyện SNAG trên Vast
+# SNAG training source
 
-Đọc [Hướng dẫn sử dụng](HUONG_DAN_SU_DUNG.md) để tải mã nguồn về Windows, chuyển thư mục `training` cùng dữ liệu lên Vast, chạy nhiệm vụ được phân công và xử lý khi phiên huấn luyện bị gián đoạn.
+Start with [the reproduction guide](../REPRODUCIBILITY.md) for the NIR–NDVI main model, SNAG–5ch, ablations and paper evaluation. The code path in this directory targets Python 3.11, one RTX 4090 and the CUDA 12.8 development toolkit.
 
-Mã trong thư mục này dùng một GPU RTX 4090 và bộ công cụ CUDA 12.8. Dữ liệu, trọng số, khóa W&B, môi trường Python và kết quả huấn luyện không nằm trong Git.
+The [historical Vast team notes](HUONG_DAN_SU_DUNG.md) describe older launcher commands and paths. They are not needed for the clean setup. W&B is optional for the documented runner when `SNAG_ALLOW_NO_WANDB=1` and no W&B credentials are configured.

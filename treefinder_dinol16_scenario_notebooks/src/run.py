@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import random
 import subprocess
@@ -546,9 +547,42 @@ def train(model, loaders, device, cfg, output_dir, resume=None,
     return result
 
 
+def check_checkpoint_identity(state, scenario, seed, split_sha256):
+    """Return whether all three identifiers are recorded; reject conflicts."""
+    config = state.get('config') or {}
+    expected = {'scenario': scenario, 'seed': seed, 'split_sha256': split_sha256}
+    for key, value in expected.items():
+        if key in config and config[key] != value:
+            raise ValueError(f'Checkpoint {key} mismatch: {config[key]!r} != {value!r}')
+    return all(key in config for key in expected)
+
+
+def evaluation_record(test, scenario, seed, checkpoint_sha256, split_sha256, models):
+    tau = float(test['tuned']['threshold'])
+    if not math.isfinite(tau) or not 0 <= tau <= 1:
+        raise ValueError('Invalid source-validation threshold')
+    keys = ('f1', 'precision', 'recall', 'iou')
+
+    def metrics(result):
+        values = {k: float(result[k]) for k in keys}
+        if any(not math.isfinite(x) or not 0 <= x <= 1 for x in values.values()):
+            raise ValueError('Invalid metric in baseline evaluation')
+        return values
+
+    return {
+        'status': 'completed', 'variant': 'dinov2_l',
+        'scenario': scenario, 'seed': seed,
+        'checkpoint_sha256': checkpoint_sha256, 'split_sha256': split_sha256,
+        'threshold_fixed': 0.5, 'threshold_tuned': tau,
+        'metrics_fixed_0p5': metrics(test), 'metrics_tuned': metrics(test['tuned']),
+        'counts_fixed_0p5': test['counts'], 'counts_tuned': test['tuned']['counts'],
+        'environment': models,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--config', default='config_ew_seed42.yaml')
+    parser.add_argument('--config', default=str(Path(__file__).with_name('config_scenarios.yaml')))
     parser.add_argument('--scenario', choices=SCENARIOS, default='e_to_w')
     parser.add_argument('--seed', type=int)
     parser.add_argument('--data-root')
@@ -565,7 +599,11 @@ def main():
                         help='Stop after saving best.pt and last.pt; run test evaluation separately later')
     parser.add_argument('--checkpoint', default=None,
                         help='Explicit checkpoint path for --stage evaluate (defaults to output_dir/best.pt)')
+    parser.add_argument('--eval-output', type=Path,
+                        help='Write a table-ready JSON for an identity-verified best checkpoint')
     args = parser.parse_args()
+    if args.eval_output is not None and args.stage != 'evaluate':
+        parser.error('--eval-output requires --stage evaluate')
     if bool(args.data_root) == bool(args.cache_root):
         parser.error('Pass exactly one of --data-root or --cache-root')
     cfg = yaml.safe_load(Path(args.config).read_text(encoding='utf-8'))
@@ -602,9 +640,27 @@ def main():
     print('DATASET', json.dumps(audit), flush=True)
     if args.stage == 'data':
         return
+    cfg['split_sha256'] = audit['split_sha256']
+    state = ckpt_path = None
+    if args.stage == 'evaluate':
+        ckpt_path = Path(args.checkpoint) if args.checkpoint else (output_dir / 'best.pt')
+        if args.eval_output is not None and args.eval_output.resolve() in {
+            ckpt_path.resolve(), *((output_dir / name).resolve() for name in (
+                'tile_ids.json', 'split.json', 'dataset_audit.json', 'environment.json',
+                'train_summary.json', 'session_status.json', 'result.json', 'last.pt', 'best.pt'))
+        }:
+            parser.error('--eval-output must be a separate JSON file')
+        # best.pt contains tensors and plain configuration. Do not unpickle arbitrary code.
+        state = torch.load(ckpt_path, map_location='cpu', weights_only=True)
+        verified = check_checkpoint_identity(state, cfg['scenario'], cfg['seed'], audit['split_sha256'])
+        if not verified:
+            warning = 'Legacy checkpoint lacks scenario/seed/split identity; historical scores are not verified.'
+            if args.eval_output is not None:
+                parser.error(warning + ' Use the archived evaluation and original split manifest for paper tables.')
+            print('WARNING:', warning, file=sys.stderr, flush=True)
     model, device, counts = build_model(cfg, require_dual=(args.stage != 'evaluate'))
     base = raw_model(model)
-    save_json(output_dir / 'environment.json', {
+    environment = {
         'torch': torch.__version__, 'cuda': torch.version.cuda,
         'cudnn_deterministic': torch.backends.cudnn.deterministic,
         'gpus': [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())],
@@ -614,7 +670,11 @@ def main():
         'source_sha256': {name: sha256(Path(__file__).parent / name)
                           for name in ('run.py', 'model.py', 'data.py', 'scenario_data.py',
                                        'loss.py', 'metrics.py')},
-    })
+    }
+    save_json(output_dir / 'environment.json', environment)
+    if args.stage == 'train':
+        cfg['model_provenance'] = {key: environment[key] for key in
+                                   ('dino_commit', 'mask2former_commit')}
     if args.stage == 'preflight':
         print('PREFLIGHT', json.dumps(preflight(model, loaders, device, cfg, output_dir, counts)), flush=True)
     elif args.stage == 'tiny':
@@ -631,19 +691,25 @@ def main():
               min_epochs=args.min_epochs,
               skip_test=args.skip_test)
     elif args.stage == 'evaluate':
-        ckpt_path = Path(args.checkpoint) if args.checkpoint else (output_dir / 'best.pt')
-        state = torch.load(ckpt_path, map_location='cpu', weights_only=False)
         raw_model(model).load_state_dict(state['model'], strict=True)
         tau = state.get('best_threshold')
         if tau is None:
             val_res = evaluation(model, loaders['val'], device,
                                  cfg['training']['dice_weight'],
                                  find_val_threshold=True)
+            if args.eval_output is not None and 'tuned' not in val_res:
+                raise ValueError('Source validation returned no valid pixels for threshold selection')
             tau = float(val_res.get('tuned', {}).get('threshold', 0.5))
         test_res = evaluation(model, loaders['test'], device,
                               cfg['training']['dice_weight'],
                               tuned_threshold=float(tau))
         print('TEST', json.dumps(test_res), flush=True)
+        if args.eval_output is not None:
+            models = {'evaluation': {key: environment[key] for key in
+                                     ('dino_commit', 'mask2former_commit')},
+                      'checkpoint_training': state['config'].get('model_provenance')}
+            save_json(args.eval_output, evaluation_record(
+                test_res, cfg['scenario'], cfg['seed'], sha256(ckpt_path), audit['split_sha256'], models))
 
 
 if __name__ == '__main__':

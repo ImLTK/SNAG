@@ -1,6 +1,6 @@
-# SNAG architecture compliance specification — proposed model and E→W pilot
+# SNAG architecture map: historical design and E→W pilot
 
-**Primary design source:** [user-authored architecture PDF](paper/architecture_specification.pdf), revision 14 October 2026, 52 pages. This specification records the *main* architecture, not Appendix D ablations. Tensor shapes omit batch unless noted. The table below was written before coding and preserves its original pre-execution status labels; an early E→W Kaggle pilot has since run. See the [experiment audit](experiments/east_to_west/EW_EARLY_WEST_AUDIT_REPORT.md) for current evidence. Other scenarios and paper-wide results are not yet included.
+**How to read this:** This is the historical design/implementation map for the early E→W pilot and its five-channel spectral input. It preserves pre-execution status labels and references to an October 2026 design document, not the current paper or release status. For the canonical NIR–NDVI route, the encoder still receives five positions but zeroes RGB; see [the source](training/src/spectral_ablation.py) and [the reproduction guide](REPRODUCIBILITY.md).
 
 | Component | Purpose and connection | Input → output / dimensions | Parameters and initialization | Train / inference and loss | Source | Implementation status / ambiguity |
 |---|---|---|---|---|---|---|
