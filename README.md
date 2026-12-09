@@ -6,22 +6,18 @@ In the paper's main **SNAG (NIR–NDVI)** variant, the spectral encoder keeps it
 
 ## Start here
 
-- [Reproduction guide](REPRODUCIBILITY.md): exact entry points, paper seed lists, threshold conventions, and the run-to-table manifest.
-- [Training source](training/): canonical SNAG runner, model, data and CUDA setup for this repository snapshot.
-- [Baseline source](treefinder_dinol16_scenario_notebooks/src/): 224-pixel DINOv2-L/Mask2Former baseline.
-- [Ablation configs](configs/ablation/): four matched variants. The separate [Kaggle notebooks](notebooks/ablation/) execute bundled snapshots, not files from the live checkout.
-- [Legacy E→W pilot](experiments/east_to_w/) and its [asset instructions](ASSETS.md): archived early experiment, not the final paper scores. [Study scope](PAPER_SCOPE.md) explains what can and cannot be reproduced from the tracked artifacts.
+- Use the [reproduction guide](REPRODUCIBILITY.md) to set up the environment, train the paper variants, and evaluate on held-out TreeFinder data.
+- Find the SNAG model, data pipeline, and CLI in [training](training/).
+- Find the 224-pixel DINOv2-L/Mask2Former implementation in the [baseline source](treefinder_dinol16_scenario_notebooks/src/).
+- Run the four matched ablations with the [ablation configs](configs/ablation/). The [Kaggle notebooks](notebooks/ablation/) use their own bundled source snapshots.
+- Browse the [early E→W pilot](experiments/east_to_west/) and its [asset instructions](ASSETS.md).
 
-Without installing any ML packages, inspect the work the paper-mode launcher would run:
+Preview the East-to-West training commands without installing ML packages.
 
 ```bash
 python training/run_assignment.py --task e_to_w --data /path/to/treefinder \
   --output /path/to/results --plan
-python training/paper_tables.py --manifest training/paper_manifest.example.json \
-  --output /path/to/results/paper_tables.json
 ```
-
-The example manifest is empty on purpose. The repository contains implementation and tooling, but not all original paper-run outputs, checkpoints or their source hashes. The table builder reports missing data instead of copying reported results into a fabricated archive.
 
 ## License
 
