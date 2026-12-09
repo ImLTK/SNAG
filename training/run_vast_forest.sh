@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Vast.ai RTX 4090 runner for SNAG 5-Channels (forest / forest_hard)
-# Exports ONLY best.pt and last.pt under $OUTPUT_ROOT/<scenario>/seed_<seed>/
+# Exports best.pt/last.pt plus provenance to the canonical 5ch run directory.
 # Usage:
 #   bash run_vast_forest.sh forest
 #   bash run_vast_forest.sh forest_hard
@@ -41,16 +41,13 @@ CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}" "$PY" preflight.py
 
 mkdir -p "$LOG_DIR" "$OUTPUT_ROOT"
 for SC in "${SCENARIOS[@]}"; do
-  RUN_DIR="$OUTPUT_ROOT/$SC/seed_$SEED"
-  if [[ -f "$RUN_DIR/best.pt" && -f "$RUN_DIR/last.pt" ]]; then
-    echo "SKIP completed 5-Channels $SC seed=$SEED ($RUN_DIR/best.pt + last.pt)"
-    continue
-  fi
+  RUN_DIR="$OUTPUT_ROOT/5channels/rgb_nir_ndvi/proposal_fixed_v1/$SC/seed_$SEED"
   LOG="$LOG_DIR/5ch_${SC}_seed${SEED}_$(date -u +%Y%m%dT%H%M%SZ).log"
   echo "=== [SNAG 5-Channels] Starting/Resuming scenario=$SC seed=$SEED -> $RUN_DIR (checkpoints-only) ==="
   CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}" "$PY" -u run_task.py \
     --scenario "$SC" \
     --seed "$SEED" \
+    --spectral-mode rgb_nir_ndvi \
     --data "$DATA_ROOT" \
     --output "$OUTPUT_ROOT" \
     --checkpoints-only 2>&1 | tee -a "$LOG"

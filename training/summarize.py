@@ -1,25 +1,45 @@
-import argparse,json,pathlib
-import numpy as np
-p=argparse.ArgumentParser(); p.add_argument('--output',default='/workspace/results/snag_autotuned'); args=p.parse_args()
-root=pathlib.Path(args.output)
-rows=[]
-for name in ['random','e_to_w','w_to_e','colorado','climate','climate_hard','forest','forest_hard']:
-    records=[]
-    required=[42,2025,2026] if name=='random' else [42]
-    for seed in required:
-        path=root/name/f'seed_{seed}'/'result.json'
-        if path.exists(): records.append(json.loads(path.read_text()))
-    row={'scenario':name,'completed_seeds':[r['seed'] for r in records],'required_seeds':required}
-    if name!='random' and len(records)==1:
-        row['summary_status']='complete'
-        row['dead_tree']=records[0]['west_all_metrics']['dead_tree']
-    elif len(records)==3:
-        row['summary_status']='complete'
-        row['dead_tree']={k:{'mean':float(np.mean([r['west_all_metrics']['dead_tree'][k] for r in records])),
-                             'sample_std_ddof1':float(np.std([r['west_all_metrics']['dead_tree'][k] for r in records],ddof=1))}
-                          for k in ['f1','precision','recall','iou']}
-    else: row['summary_status']='pending required seeds'
-    rows.append(row)
-root.mkdir(parents=True,exist_ok=True)
-(root/'three_seed_summary.json').write_text(json.dumps(rows,indent=2))
-print(json.dumps(rows,indent=2))
+"""Summarize completed runs for one spectral variant at both thresholds."""
+import argparse
+import json
+from pathlib import Path
+
+from paper_tables import describe, snag_metrics
+from run_identity import DEFAULT_SPECTRAL, MODE_TO_VARIANT, PAPER_SEEDS, REPEATED, SCENARIOS, resolve_run
+
+
+def summarize(root, mode):
+    rows = []
+    for scenario in SCENARIOS:
+        for seeds in ((42,), PAPER_SEEDS) if scenario in REPEATED else ((42,),):
+            records = []
+            for seed in seeds:
+                run = resolve_run(scenario, seed, mode)
+                path = run.folder(root) / "result.json"
+                if path.is_file():
+                    records.append((seed, snag_metrics(run.completed(path), path)))
+            row = {"scenario": scenario, "variant": MODE_TO_VARIANT[mode],
+                   "required_seeds": list(seeds),
+                   "completed_seeds": [seed for seed, _ in records]}
+            row["summary_status"] = "complete" if len(records) == len(seeds) else "pending"
+            row["dead_tree"] = {threshold: {
+                metric: describe([item[threshold][metric] for _, item in records])
+                for metric in ("f1", "precision", "recall", "iou")}
+                for threshold in ("fixed", "tuned")} if row["summary_status"] == "complete" else None
+            rows.append(row)
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--spectral-mode", choices=tuple(MODE_TO_VARIANT), default=DEFAULT_SPECTRAL)
+    args = parser.parse_args()
+    rows = summarize(args.output, args.spectral_mode)
+    target = args.output / MODE_TO_VARIANT[args.spectral_mode] / "summary.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(rows, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    print(f"Wrote {target}")
+
+
+if __name__ == "__main__":
+    main()

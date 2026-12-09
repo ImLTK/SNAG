@@ -1,5 +1,7 @@
 # Hướng dẫn sử dụng: huấn luyện SNAG trên Vast
 
+> Ghi chú lưu trữ cho quy trình Vast nội bộ trước đây. Nếu chạy mã nguồn hiện tại, xem [hướng dẫn tái lập](../REPRODUCIBILITY.md) để biết đúng biến thể mặc định, số seed và thư mục kết quả. Không cần thông tin đăng nhập W&B của nhóm.
+
 ## 1. Phạm vi và kết quả kiểm tra
 
 Mỗi bạn dùng **một Vast instance riêng**, có **một GPU RTX 4090** và ảnh hệ thống **CUDA 12.8 development**. Bốn nhiệm vụ trong bảng là phần nhóm bạn phụ trách. Chỉ chọn nhiệm vụ được giao; không chạy nhiệm vụ khác để tránh tốn GPU.

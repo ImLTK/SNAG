@@ -1224,22 +1224,21 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
         verify_checkpoint_digest(latest_path)
         final_best = output_root / "best.pt"
         final_last = output_root / "last.pt"
+        # Preserve hashes and the identity/split/evaluation sidecars. Removing
+        # the whole run directory here made held-out evaluation unauditable.
+        best_sidecar = best_path.with_suffix(".pt.sha256")
+        latest_sidecar = latest_path.with_suffix(".pt.sha256")
+        exported_best_sidecar = final_best.with_suffix(".pt.sha256")
+        exported_last_sidecar = final_last.with_suffix(".pt.sha256")
         if best_path.resolve() == latest_path.resolve():
             shutil.copy2(best_path, final_best)
-            os.replace(latest_path, final_last)
-        else:
-            os.replace(best_path, final_best)
-            os.replace(latest_path, final_last)
-        for entry in list(output_root.iterdir()):
-            if entry.name in ("best.pt", "last.pt"):
-                continue
-            if entry.is_dir():
-                shutil.rmtree(entry, ignore_errors=True)
-            else:
-                try:
-                    entry.unlink()
-                except OSError:
-                    pass
+            shutil.copy2(best_sidecar, exported_best_sidecar)
+        elif best_path.resolve() != final_best.resolve():
+            # Best may belong to a prior resumed session. Preserve that copy.
+            shutil.copy2(best_path, final_best)
+            shutil.copy2(best_sidecar, exported_best_sidecar)
+        os.replace(latest_path, final_last)
+        os.replace(latest_sidecar, exported_last_sidecar)
         export_summary = {
             "status": "completed_checkpoints_only",
             "training_completed": True,
@@ -1249,6 +1248,7 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
             "best_threshold": progress["best_threshold"],
             "final_iteration": progress["iteration"],
             "total_training_time_seconds": elapsed,
+            "checkpoint_sha256": exported_best_sidecar.read_text().strip(),
             "best_checkpoint": str(final_best),
             "last_checkpoint": str(final_last),
             "seed": run_config["seed"],
@@ -1263,7 +1263,7 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
                     run.finish()
                 except Exception:
                     pass
-        print(f"[CHECKPOINTS ONLY] Saved {final_best} and {final_last}; cleaned intermediate files.", flush=True)
+        print(f"[CHECKPOINTS ONLY] Saved {final_best} and {final_last} with provenance.", flush=True)
         return export_summary
     # Target test domain is evaluated once at both source-val tuned threshold and TreeFinder fixed > 0.5.
     verify_checkpoint_digest(best_path)
@@ -1277,6 +1277,7 @@ def training_loop(model, train_loader, val_loader, west_loader, device,
     peak_memory = torch.cuda.max_memory_allocated(device)
     result = {"status": "completed",
               "training_completed": True,
+              "checkpoint_sha256": best_path.with_suffix(".pt.sha256").read_text().strip(),
               "ablation_id": run_config.get("ablation_id"),
               "spectral_mode": run_config.get("spectral_mode", "rgb_nir_ndvi"),
               "best_val_dead_tree_f1": progress["best_val_f1"],
