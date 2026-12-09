@@ -1,1 +1,5 @@
 * text=auto eol=lf
+
+# The baseline verifies SHA-256 hashes of the original TreeFinder CSV bytes.
+treefinder_dinol16_scenario_notebooks/src/tile_info224_v3.csv -text !eol
+treefinder_dinol16_scenario_notebooks/src/tile_info224_v3_aux.csv -text !eol
